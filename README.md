@@ -249,3 +249,11 @@ cargo run --release -p harness-cli -- gpu-bench --matrix-dim 1024 --iterations 5
 ## 📄 License
 
 Licensed under the **MIT License** ([LICENSE](LICENSE)).
+---
+
+## Live Telemetry Showcase, Benchmarks & TCO Analysis
+
+- **HARNESS Interactive Architecture & Benchmarks:** [https://infinitytechstack.uk/harness](https://infinitytechstack.uk/harness)
+- **Self-Hosted 30B MoE vs. Claude Sonnet 5.5 API TCO Guide:** [https://infinitytechstack.uk/api-calculator/self-hosted-30b-moe-vs-claude-sonnet-5-5](https://infinitytechstack.uk/api-calculator/self-hosted-30b-moe-vs-claude-sonnet-5-5)
+- **Free Inference & Harness Engineering Academy:** [https://infinitytechstack.uk/harness-academy](https://infinitytechstack.uk/harness-academy)
+- **Full Systems Portfolio:** [https://infinitytechstack.uk/consulting](https://infinitytechstack.uk/consulting)
