@@ -1,6 +1,6 @@
 [package]
 name = "harness-pipeline"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Continuous batching, speculative decoding, hybrid GPU/CPU offloader and 70B layer streaming for HARNESS"
 

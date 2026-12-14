@@ -15,6 +15,10 @@ use std::sync::{Arc, Mutex};
 
 type Captured = Arc<Mutex<Vec<Value>>>;
 
+fn http() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().build().unwrap()
+}
+
 async fn mock_chat(State(cap): State<Captured>, Json(body): Json<Value>) -> axum::response::Response {
     use axum::response::IntoResponse;
     cap.lock().unwrap().push(body.clone());
@@ -94,7 +98,7 @@ async fn tools_and_tool_history_are_forwarded_verbatim() {
         "tools": tools, "tool_choice": "auto",
         "constrained_mode": "rust", "lateral_contrast": 2.0
     });
-    let resp: Value = reqwest::Client::new().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().json().await.unwrap();
+    let resp: Value = http().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().json().await.unwrap();
 
     // Response: tool_calls survive untouched, content stays null, HARNESS metrics are additive.
     assert_eq!(resp["choices"][0]["finish_reason"], "tool_calls");
@@ -123,7 +127,7 @@ async fn streamed_tool_call_deltas_pass_through_in_order() {
     let req = json!({"model":"auto","stream":true,"stream_options":{"include_usage":true},
         "messages":[{"role":"user","content":"x"}],
         "tools":[{"type":"function","function":{"name":"read_file","parameters":{"type":"object"}}}]});
-    let text = reqwest::Client::new().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().text().await.unwrap();
+    let text = http().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().text().await.unwrap();
     let datas: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("data:")).map(|d| d.trim()).collect();
     assert_eq!(*datas.last().unwrap(), "[DONE]");
     let mut args = String::new();
@@ -148,7 +152,7 @@ async fn streamed_tool_call_deltas_pass_through_in_order() {
 async fn plain_stream_forwards_text_deltas() {
     let (url, _cap) = harness_with_mock().await;
     let req = json!({"model":"auto","stream":true,"messages":[{"role":"user","content":"hi"}]});
-    let text = reqwest::Client::new().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().text().await.unwrap();
+    let text = http().post(format!("{url}/v1/chat/completions")).json(&req).send().await.unwrap().text().await.unwrap();
     let joined: String = text.lines().filter_map(|l| l.strip_prefix("data:")).map(|d| d.trim())
         .filter(|d| *d != "[DONE]")
         .filter_map(|d| serde_json::from_str::<Value>(d).ok())
@@ -160,7 +164,7 @@ async fn plain_stream_forwards_text_deltas() {
 #[tokio::test]
 async fn backend_http_errors_keep_their_status_and_body() {
     let (url, _cap) = harness_with_mock().await;
-    let resp = reqwest::Client::new().post(format!("{url}/v1/chat/completions"))
+    let resp = http().post(format!("{url}/v1/chat/completions"))
         .json(&json!({"model":"auto","max_tokens":999999,"messages":[{"role":"user","content":"x"}]})).send().await.unwrap();
     assert_eq!(resp.status().as_u16(), 400);
     let v: Value = resp.json().await.unwrap();
@@ -176,28 +180,55 @@ async fn unreachable_backend_returns_503_openai_error_not_a_fake_answer() {
         api_key: None,
     });
     let url = spawn(create_router(state)).await;
-    let resp = reqwest::Client::new().post(format!("{url}/v1/chat/completions"))
+    let resp = http().post(format!("{url}/v1/chat/completions"))
         .json(&json!({"model":"auto","messages":[{"role":"user","content":"x"}]})).send().await.unwrap();
     assert_eq!(resp.status().as_u16(), 503);
     let v: Value = resp.json().await.unwrap();
     assert_eq!(v["error"]["type"], "backend_unavailable");
-    let models = reqwest::Client::new().get(format!("{url}/v1/models")).send().await.unwrap();
+    let models = http().get(format!("{url}/v1/models")).send().await.unwrap();
     assert_eq!(models.status().as_u16(), 503);
 }
 
 #[tokio::test]
 async fn models_list_only_what_backend_serves_and_props_report_runtime_ctx() {
     let (url, _cap) = harness_with_mock().await;
-    let models: Value = reqwest::get(format!("{url}/v1/models")).await.unwrap().json().await.unwrap();
+    let models: Value = http().get(format!("{url}/v1/models")).send().await.unwrap().json().await.unwrap();
     let ids: Vec<&str> = models["data"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, vec!["mock-model"]);
-    let props: Value = reqwest::get(format!("{url}/props")).await.unwrap().json().await.unwrap();
+    let props: Value = http().get(format!("{url}/props")).send().await.unwrap().json().await.unwrap();
     assert_eq!(props["default_generation_settings"]["n_ctx"], 32768);
 }
 
 #[tokio::test]
 async fn malformed_request_is_a_400() {
     let (url, _cap) = harness_with_mock().await;
-    let resp = reqwest::Client::new().post(format!("{url}/v1/chat/completions")).json(&json!({"model":"x"})).send().await.unwrap();
+    let resp = http().post(format!("{url}/v1/chat/completions")).json(&json!({"model":"x"})).send().await.unwrap();
     assert_eq!(resp.status().as_u16(), 400);
+    assert_eq!(
+        resp.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(
+        resp.headers().get("x-frame-options").and_then(|v| v.to_str().ok()),
+        Some("DENY")
+    );
+}
+
+#[tokio::test]
+async fn props_forwards_authorization_header() {
+    let mock = Router::new()
+        .route("/props", get(|headers: axum::http::HeaderMap| async move {
+            let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+            Json(json!({ "auth_seen": auth }))
+        }));
+    let mock_url = spawn(mock).await;
+    let state = AppState::new().with_backend(BackendConfig {
+        base_url: mock_url,
+        backend_type: BackendType::OpenAICompatible,
+        timeout_secs: 10,
+        api_key: Some("secret-key".into()),
+    });
+    let url = spawn(create_router(state)).await;
+    let props: Value = http().get(format!("{url}/props")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(props["auth_seen"], "Bearer secret-key");
 }

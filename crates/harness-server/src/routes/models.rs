@@ -55,7 +55,11 @@ pub async fn list_models(State(state): State<AppState>) -> Response {
 /// the context the engine was actually launched with). IDE clients use it to size prompts.
 pub async fn props(State(state): State<AppState>) -> Response {
     let url = format!("{}/props", state.backend.config.base_url.trim_end_matches('/'));
-    match state.backend.client.get(&url).send().await {
+    let mut req = state.backend.client.get(&url);
+    if let Some(ref k) = state.backend.config.api_key {
+        req = req.header("Authorization", format!("Bearer {}", k));
+    }
+    match req.send().await {
         Ok(r) if r.status().is_success() => {
             let v: Value = r.json().await.unwrap_or_else(|_| json!({}));
             Json(v).into_response()

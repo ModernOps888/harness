@@ -2,7 +2,7 @@
   "name": "harness-vscode",
   "displayName": "HARNESS Local Models",
   "description": "Use locally served HARNESS models (Qwen3-Coder-30B-A3B, Qwen2.5-Coder) in VS Code's native Chat, including native tool calling / agent mode.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "harness-local",
   "license": "MIT",
   "private": true,

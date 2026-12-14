@@ -1,41 +1,32 @@
 import React from 'react';
-import { ShieldAlert, FileCode, CheckSquare, Sliders, Brain, Activity, Compass, Database } from 'lucide-react';
+import { ShieldAlert, FileCode, Brain, Activity, Database, Server, Hash } from 'lucide-react';
 
 interface Props {
   constrainedMode: string;
   onSetConstrainedMode: (mode: string) => void;
-  coveEnabled: boolean;
-  onToggleCove: () => void;
-  tokenCompressionRatio: number;
-  onSetCompressionRatio: (r: number) => void;
-  // Bio-inspired evolutionary parameters
   spikingThreshold: number;
   onSetSpikingThreshold: (th: number) => void;
   lateralContrast: number;
   onSetLateralContrast: (c: number) => void;
-  stigmergyEnabled: boolean;
-  onToggleStigmergy: () => void;
-  hippocampusConsolidated: boolean;
-  onTriggerConsolidation: () => void;
+  pagedFreeBlocks: number;
+  pagedTotalBlocks: number;
+  totalTokensStreamed: number;
+  engineStatus: string;
 }
 
 export const SafetyPanel: React.FC<Props> = ({
   constrainedMode,
   onSetConstrainedMode,
-  coveEnabled,
-  onToggleCove,
-  tokenCompressionRatio,
-  onSetCompressionRatio,
   spikingThreshold,
   onSetSpikingThreshold,
   lateralContrast,
   onSetLateralContrast,
-  stigmergyEnabled,
-  onToggleStigmergy,
-  hippocampusConsolidated,
-  onTriggerConsolidation,
+  pagedFreeBlocks,
+  pagedTotalBlocks,
+  totalTokensStreamed,
+  engineStatus,
 }) => {
-  const estimatedSparsity = Math.round((spikingThreshold / 0.5) * 72);
+  const usedBlocks = Math.max(0, pagedTotalBlocks - pagedFreeBlocks);
 
   return (
     <div className="bg-[#0b0f19] border border-slate-800 rounded-xl p-4 my-2 space-y-4">
@@ -44,96 +35,45 @@ export const SafetyPanel: React.FC<Props> = ({
         <div className="flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-emerald-400" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-            Anti-Hallucination &amp; Bio-Evolutionary Optimization Suite
+            Request Guardrails &amp; Live Server Telemetry
           </h3>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/40 border border-cyan-800/40 px-2 py-0.5 rounded">
-            SNN &amp; CLS Active
-          </span>
-          <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2 py-0.5 rounded">
-            Guaranteed Invariance
+            Forwarded on /v1/chat/completions
           </span>
         </div>
       </div>
 
-      {/* Row 1: Core Anti-Hallucination & Token Pruning */}
+      {/* Row 1: Wired Request Controls */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* 1. Constrained Decoding */}
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
             <FileCode className="w-3.5 h-3.5 text-cyan-400" />
-            Constrained Logit Masking (DFA/PDA)
+            Code Verification Mode (constrained_mode)
           </label>
           <select
             value={constrainedMode}
             onChange={(e) => onSetConstrainedMode(e.target.value)}
             className="w-full bg-[#111827] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 font-mono"
           >
-            <option value="none">Disabled (Natural Language)</option>
-            <option value="json_schema">Strict JSON Schema (DFA Mask)</option>
-            <option value="tool_call">Typed Tool Call Arguments</option>
-            <option value="ebnf">Context-Free Grammar (PDA)</option>
+            <option value="none">Disabled (Raw Output)</option>
+            <option value="json">JSON Delimiter Verification</option>
+            <option value="rust">Rust Delimiter Verification</option>
+            <option value="python">Python Delimiter Verification</option>
           </select>
           <p className="text-[11px] text-slate-500">
-            Computes token logit validity mask in &lt;50μs, zero syntax hallucinations.
+            Runs server-side delimiter verification on non-tool-call responses.
           </p>
         </div>
 
-        {/* 2. Chain of Verification (CoVe) */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-            <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
-            Chain-of-Verification (CoVe)
-          </label>
-          <button
-            onClick={onToggleCove}
-            className={`w-full py-1.5 px-3 rounded-lg text-xs font-medium flex items-center justify-between border transition-all ${
-              coveEnabled
-                ? 'bg-purple-950/40 border-purple-500/60 text-purple-200'
-                : 'bg-[#111827] border-slate-700 text-slate-400'
-            }`}
-          >
-            <span>Factual Claim Cross-Check</span>
-            <span className={`w-2 h-2 rounded-full ${coveEnabled ? 'bg-purple-400 shadow-sm shadow-purple-400' : 'bg-slate-600'}`} />
-          </button>
-          <p className="text-[11px] text-slate-500">
-            Drafts independent verification queries to prevent confirmation bias.
-          </p>
-        </div>
-
-        {/* 3. Token Compression Optimizer */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between items-center text-xs">
-            <span className="text-slate-300 font-medium flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-amber-400" />
-              Observation Compactor
-            </span>
-            <span className="font-mono text-amber-300">{(tokenCompressionRatio * 100).toFixed(0)}%</span>
-          </div>
-          <input
-            type="range"
-            min="0.5"
-            max="1.0"
-            step="0.05"
-            value={tokenCompressionRatio}
-            onChange={(e) => onSetCompressionRatio(parseFloat(e.target.value))}
-            className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
-          />
-          <p className="text-[11px] text-slate-500">
-            Masks verbose tool returns, saving 40-60% agent context window costs.
-          </p>
-        </div>
-      </div>
-
-      {/* Row 2: Bio-Evolutionary Neuro-Mechanisms */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-800/60">
-        {/* 4. Leaky Integrate-and-Fire (LIF) Spiking Attention */}
+        {/* 2. LIF Spiking Threshold */}
         <div className="space-y-1.5">
           <div className="flex justify-between items-center text-xs">
             <span className="text-slate-300 font-medium flex items-center gap-1.5">
               <Brain className="w-3.5 h-3.5 text-rose-400" />
-              LIF Spiking Attention (θ)
+              Spiking Threshold (spiking_threshold)
             </span>
             <span className="font-mono text-rose-300">{spikingThreshold.toFixed(2)}</span>
           </div>
@@ -147,16 +87,16 @@ export const SafetyPanel: React.FC<Props> = ({
             className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-rose-400"
           />
           <p className="text-[11px] text-slate-500">
-            Event-driven spiking: skips sub-threshold keys ({Math.min(estimatedSparsity, 85)}% FLOP savings).
+            Forwarded in chat request payload to HARNESS post-processing.
           </p>
         </div>
 
-        {/* 5. Biological Lateral Inhibition */}
+        {/* 3. Lateral Inhibition Contrast */}
         <div className="space-y-1.5">
           <div className="flex justify-between items-center text-xs">
             <span className="text-slate-300 font-medium flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-indigo-400" />
-              Lateral Inhibition (γ)
+              Lateral Contrast (lateral_contrast)
             </span>
             <span className="font-mono text-indigo-300">{lateralContrast.toFixed(1)}x</span>
           </div>
@@ -170,52 +110,41 @@ export const SafetyPanel: React.FC<Props> = ({
             className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-400"
           />
           <p className="text-[11px] text-slate-500">
-            Cortical WTA competition: suppresses noisy tail logits, cutting entropy by 42%.
+            Controls entropy-sharpening contrast in response confidence scoring.
           </p>
         </div>
+      </div>
 
-        {/* 6. Hippocampal Fast-Slow Dual Memory */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+      {/* Row 2: Honest Read-Only Server Telemetry (/metrics) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-800/60">
+        <div className="bg-[#111827] border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-slate-400 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5 text-emerald-400" />
-            Hippocampal Consolidation
-          </label>
-          <button
-            onClick={onTriggerConsolidation}
-            className={`w-full py-1.5 px-3 rounded-lg text-xs font-medium flex items-center justify-between border transition-all ${
-              hippocampusConsolidated
-                ? 'bg-emerald-950/40 border-emerald-500/60 text-emerald-200'
-                : 'bg-[#111827] border-slate-700 hover:border-emerald-700 text-slate-300'
-            }`}
-          >
-            <span>{hippocampusConsolidated ? 'Consolidated to Engrams' : 'Trigger CLS Consolidation'}</span>
-            <span className={`w-2 h-2 rounded-full ${hippocampusConsolidated ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-          </button>
-          <p className="text-[11px] text-slate-500">
-            Compresses volatile episodic KV blocks into cortical index vectors (&gt;98% ratio).
-          </p>
+            PagedAttention Pool
+          </span>
+          <span className="font-mono text-slate-200">
+            {pagedTotalBlocks > 0 ? `${usedBlocks} / ${pagedTotalBlocks} blocks used` : '--'}
+          </span>
         </div>
 
-        {/* 7. Stigmergic Ant Colony Trajectory Optimizer */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-            <Compass className="w-3.5 h-3.5 text-yellow-400" />
-            Stigmergic ACO (Agent Paths)
-          </label>
-          <button
-            onClick={onToggleStigmergy}
-            className={`w-full py-1.5 px-3 rounded-lg text-xs font-medium flex items-center justify-between border transition-all ${
-              stigmergyEnabled
-                ? 'bg-yellow-950/40 border-yellow-500/60 text-yellow-200'
-                : 'bg-[#111827] border-slate-700 text-slate-400'
-            }`}
-          >
-            <span>Pheromone Evaporation (ρ=0.15)</span>
-            <span className={`w-2 h-2 rounded-full ${stigmergyEnabled ? 'bg-yellow-400 shadow-sm shadow-yellow-400' : 'bg-slate-600'}`} />
-          </button>
-          <p className="text-[11px] text-slate-500">
-            Prunes dead-end tool loops via stigmergic pheromone decay, preventing agent drift.
-          </p>
+        <div className="bg-[#111827] border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-slate-400 flex items-center gap-1.5">
+            <Hash className="w-3.5 h-3.5 text-cyan-400" />
+            Total Tokens Streamed
+          </span>
+          <span className="font-mono text-slate-200">
+            {totalTokensStreamed.toLocaleString()}
+          </span>
+        </div>
+
+        <div className="bg-[#111827] border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-slate-400 flex items-center gap-1.5">
+            <Server className="w-3.5 h-3.5 text-indigo-400" />
+            Backend Link Status
+          </span>
+          <span className={`font-mono ${engineStatus === 'healthy' ? 'text-emerald-400' : 'text-amber-300'}`}>
+            {engineStatus || 'offline'}
+          </span>
         </div>
       </div>
     </div>

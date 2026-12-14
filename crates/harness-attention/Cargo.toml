@@ -1,6 +1,6 @@
 [package]
 name = "harness-attention"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "FlashAttention v3, PagedAttention block manager, and Radix Prefix Caching for HARNESS"
 

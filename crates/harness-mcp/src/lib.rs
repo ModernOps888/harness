@@ -71,7 +71,7 @@ impl McpServer {
                             },
                             "serverInfo": {
                                 "name": "harness-mcp",
-                                "version": "0.1.0"
+                                "version": "1.0.0"
                             }
                         }
                     });
@@ -383,7 +383,7 @@ impl McpServer {
                     return Ok("Error: Prompt cannot be empty.".to_string());
                 }
                 let spiking_th = args.get("spiking_threshold").and_then(|s| s.as_f64()).unwrap_or(0.35);
-                let _active_decay = self.spiking.lock().unwrap().decay_beta;
+                let _active_decay = self.spiking.lock().unwrap_or_else(|e| e.into_inner()).decay_beta;
 
                 let client = match reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(60))
@@ -553,7 +553,7 @@ impl McpServer {
             }
             "harness_compress_context" => {
                 let raw = args.get("raw_output").and_then(|r| r.as_str()).unwrap_or("");
-                let compactor = self.compactor.lock().unwrap();
+                let compactor = self.compactor.lock().unwrap_or_else(|e| e.into_inner());
                 let compacted = compactor.compact_tool_output(raw, "bash");
                 let orig_lines = raw.lines().count();
                 let comp_lines = compacted.compacted_text.lines().count();
@@ -569,7 +569,7 @@ impl McpServer {
                 let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("consolidate");
                 let session_id = args.get("session_id").and_then(|s| s.as_str()).unwrap_or("default");
                 let context = args.get("context").and_then(|c| c.as_str()).unwrap_or(session_id);
-                let mut hippo = self.hippo.lock().unwrap();
+                let mut hippo = self.hippo.lock().unwrap_or_else(|e| e.into_inner());
 
                 if action == "consolidate" {
                     // Encode context text into normalized activation vector for consolidation
@@ -596,8 +596,8 @@ impl McpServer {
                 let hw = harness_core::HardwareProfile::auto_detect();
                 let dev_mgr = DeviceManager::new(Device::Cpu, 16 * 1024 * 1024 * 1024);
                 let snap = dev_mgr.snapshot();
-                let entropy_thresh = self.entropy.lock().unwrap().anomaly_threshold;
-                let cb_tripped = matches!(self.circuit_breaker.lock().unwrap().state(), harness_safety::CircuitBreakerState::Tripped { .. });
+                let entropy_thresh = self.entropy.lock().unwrap_or_else(|e| e.into_inner()).anomaly_threshold;
+                let cb_tripped = matches!(self.circuit_breaker.lock().unwrap_or_else(|e| e.into_inner()).state(), harness_safety::CircuitBreakerState::Tripped { .. });
                 Ok(format!(
                     "HARNESS Engine Status:\n\
                      • Core: Pure-Rust SIMD + Rayon + CUDA\n\
@@ -824,7 +824,7 @@ impl McpServer {
                 let error_msg = args.get("error_message").and_then(|m| m.as_str());
                 let reset = args.get("reset").and_then(|r| r.as_bool()).unwrap_or(false);
 
-                let mut cb = self.circuit_breaker.lock().unwrap();
+                let mut cb = self.circuit_breaker.lock().unwrap_or_else(|e| e.into_inner());
                 if reset {
                     *cb = harness_safety::AgentCircuitBreaker::new(3, 3);
                     return Ok("Agent Circuit Breaker state successfully reset to Closed.".into());
@@ -865,6 +865,9 @@ impl McpServer {
                 let mut cmd = std::process::Command::new("cargo");
                 cmd.arg("check");
                 if let Some(pkg) = package {
+                    if !is_valid_cargo_package(pkg) {
+                        return Ok("Error: Invalid `package` argument (must match ^[a-zA-Z0-9_-]+$ and not start with '-').".into());
+                    }
                     cmd.arg("-p").arg(pkg);
                 } else {
                     cmd.arg("--workspace");
@@ -898,5 +901,28 @@ impl McpServer {
             }
             _ => Ok(format!("Unknown tool: {}", name)),
         }
+    }
+}
+
+pub fn is_valid_cargo_package(pkg: &str) -> bool {
+    !pkg.is_empty()
+        && !pkg.starts_with('-')
+        && pkg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_cargo_package;
+
+    #[test]
+    fn cargo_package_validation_enforces_allowlist() {
+        assert!(is_valid_cargo_package("harness-core"));
+        assert!(is_valid_cargo_package("harness_mcp_1"));
+        assert!(!is_valid_cargo_package(""));
+        assert!(!is_valid_cargo_package("--manifest-path=/etc/passwd"));
+        assert!(!is_valid_cargo_package("foo;rm -rf /"));
+        assert!(!is_valid_cargo_package("foo bar"));
     }
 }

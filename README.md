@@ -1,15 +1,15 @@
-# 🚀 HARNESS: Local 30B–32B Coder Agent Engine, Native VS Code Multi-Tool Chat Provider & Rust GPU/Safety Suite
+# 🚀 HARNESS v1.0.0: Local 30B-32B Coder Agent Engine, Native VS Code Multi-Tool Chat Provider & Rust GPU/Safety Suite
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![VS Code Native Chat](https://img.shields.io/badge/VS%20Code-Native%20Chat%20%2B%20Multi--Tool%20Agent-007ACC.svg)](vscode-extension/)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20(Metal%20UMA)%20%7C%20Windows%20(CUDA%2FVulkan)-blueviolet.svg)](#quickstart)
 
-**HARNESS** is an open-source local coding agent engine, lossless Rust/Axum OpenAI proxy (`crates/harness-server`), **native VS Code Language Model Chat Provider extension** ([`vscode-extension/`](vscode-extension/)), and standalone Rust/`wgpu` GPU kernel & safety suite engineered to run **30B–32B-class Coder models** (`Qwen3-Coder-30B-A3B-Instruct` Sparse MoE, `Qwen2.5-Coder-32B-Instruct` Dense, `Qwen2.5-Coder-14B-Instruct`) at full **16k–64k agentic context windows** on an 8 GB VRAM GPU (**NVIDIA GeForce RTX 5060 8,151 MiB GDDR7 @ 448 GB/s + Intel Core i5-10400F + 32 GB DDR4-2133**).
+**HARNESS** (`v1.0.0`) is an open-source local coding agent engine, lossless Rust/Axum OpenAI proxy (`crates/harness-server`), **native VS Code Language Model Chat Provider extension** ([`vscode-extension/`](vscode-extension/)), and standalone Rust/`wgpu` GPU kernel & safety suite engineered to run **30B-32B-class Coder models** (`Qwen3-Coder-30B-A3B-Instruct` Sparse MoE, `Qwen2.5-Coder-32B-Instruct` Dense, `Qwen2.5-Coder-14B-Instruct`) at full **16k-64k agentic context windows** on an 8 GB VRAM GPU (**NVIDIA GeForce RTX 5060 8,151 MiB GDDR7 @ 448 GB/s + Intel Core i5-10400F + 32 GB DDR4-2133**).
 
 ### Verified Headline Capabilities & Measurements
 
-- **Native VS Code Chat & Multi-Tool Agent Mode ([`vscode-extension/`](vscode-extension/))**: Registers vendor `"harness"` via `vscode.lm.registerLanguageModelChatProvider('harness', provider)` with `capabilities: { toolCalling: true }`. Works directly inside VS Code's built-in Chat / Agent mode with all 36+ native VS Code workspace/terminal/search tools — no Continue or third-party chat sidebar required. Verified end-to-end inside live **VS Code `1.141.0` Extension Host** (`vscode-extension/test/run-integration.js`, `11/11` unit tests + live multi-tool `list_dir -> read_file` integration test, `Exit code: 0`).
+- **Native VS Code Chat & Multi-Tool Agent Mode ([`vscode-extension/`](vscode-extension/))**: Registers vendor `"harness"` via `vscode.lm.registerLanguageModelChatProvider('harness', provider)` with `capabilities: { toolCalling: true }`. Works directly inside VS Code's built-in Chat / Agent mode with all 36+ native VS Code workspace/terminal/search tools without needing Continue or a third-party chat sidebar. Verified end-to-end inside live **VS Code `1.141.0` Extension Host** (`vscode-extension/test/run-integration.js`, `11/11` unit tests + live multi-tool `list_dir -> read_file` integration test, `Exit code: 0`).
 - **15× Faster Long-Context GPU Prefill & `21.40 tok/s` Decode at 32k Context ([`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/))**:
   - **16k Context (`i_ctx16k_q8q8_ncmoe34_gpuprefill`, `--n-cpu-moe 34`)**: **`411.27 tok/s` GPU prefill** (`3,160` tokens in `7.68s`), **`20.71 tok/s` decode at 3.1k depth**, **`21.14 tok/s` short decode** (`7,485 MiB` VRAM).
   - **32k Context (`s_ctx32k_q8q8_ncmoe37_gpuprefill`, Default `-Mode Agent`, `--n-cpu-moe 37`)**: **`446.86 tok/s` GPU prefill** (`8,909` tokens in `19.94s`), **`19.88 tok/s` decode at 8.9k depth**, **`21.40 tok/s` short decode** (`7,365 MiB` VRAM).
@@ -28,20 +28,20 @@ To maintain 100% engineering transparency, HARNESS separates the live GGUF infer
 1. **Live GGUF Inference & Native VS Code Agent Pipeline (`launch_qwen32b_coder.ps1` → `harness-server` `:8090` → `vscode-extension`)**:
    - **GGUF Execution Engine (`llama-server` on `127.0.0.1:8089`)**: Executes the quantized `.gguf` model weights (`Qwen3-Coder-30B-A3B` `Q4_K_M`, `Qwen2.5-Coder-32B` `Q4_K_M`, `Qwen2.5-Coder-14B` `Q4_K_S`) using CUDA FlashAttention (`-fa on -ctk q8_0 -ctv q8_0`), GPU batch prefill (`-b 2048 -ub 1024`), hybrid CPU/GPU MoE expert placement (`--n-cpu-moe N`), and Jinja tool-call rendering (`--jinja`).
    - **HARNESS Lossless OpenAI Proxy (`crates/harness-server` on `127.0.0.1:8090`)**: Forwards `/v1/chat/completions` JSON bodies **verbatim** (`tools`, `tool_choice`, `parallel_tool_calls`, `tool_calls`, `role: "tool"`, `content: null`, content-part arrays, `stream_options`), emits early SSE headers so multi-thousand-token prefills never trigger HTTP client header timeouts, propagates client disconnects via `tokio::select!` on `sse_tx.closed()` to abort upstream generation immediately, and exposes `/v1/models`, `/v1/completions`, `/v1/embeddings`, `/infill`, `/props`, `/tokenize`, `/apply-template`, and live `nvidia-smi` + `timings` telemetry at `/metrics`.
-   - **Native VS Code Language Model Chat Provider (`vscode-extension/`)**: Connects VS Code's native Chat / Agent UI (`vscode.lm.registerLanguageModelChatProvider('harness', ...)`) to `http://127.0.0.1:8090/v1`, queries `/props` to advertise the true context window (`maxInputTokens = 28,672` at `n_ctx = 32,768`), normalizes tool JSON schemas for Qwen's Jinja template, and coerces stringified tool arguments back to declared schema types.
+   - **Native VS Code Language Model Chat Provider (`vscode-extension/`)**: Connects VS Code's native Chat / Agent UI (`vscode.lm.registerLanguageModelChatProvider('harness', ...)`) to `http://127.0.0.1:8090/v1`, queries `/props` to display the runtime context window (`ctx`, e.g. `32,768` in `detail`) while advertising `maxInputTokens = Math.max(128000, ctx - maxOutputTokens)` (`128,000` minimum) so VS Code's AgentHost does not block multi-MCP tool schemas pre-send, normalizes tool JSON schemas for Qwen's Jinja template, and coerces stringified tool arguments back to declared schema types.
 2. **Standalone Rust GPU Compute, Quantization & Safety Crates (`harness-core`, `harness-quant`, `harness-attention`, `harness-loader`, `harness-safety`, `harness-pipeline`)**:
    - Self-contained Rust libraries and `wgpu` (Vulkan/DX12/Metal) compute shaders (`sparse_gemv_q4.wgsl`, `moe_router_topk.wgsl`, `gemv_q4.wgsl`, `gemm_q4_batched.wgsl`, `flash_attn_gqa.wgsl`, `rope.wgsl`, `rmsnorm.wgsl`, `swiglu.wgsl`), bit-exact GGUF `Q4_K` / `FP8` / `NF4` quantizers, quantized KV caches, and DFA/pushdown syntax verifiers exercised via `harness-cli gpu-bench`, `harness-cli code-check`, `harness-cli stress`, and `cargo test --workspace`.
 
 ---
 
-## ⚡ Long-Context (`16k–64k`) Agent Engine Benchmarks (`benchmarks/runs/agent_ctx/`)
+## ⚡ Long-Context (`16k-64k`) Agent Engine Benchmarks (`benchmarks/runs/agent_ctx/`)
 
 Executed by [`benchmarks/bench_agent_ctx.py`](benchmarks/bench_agent_ctx.py) on **`Qwen3-Coder-30B-A3B-Instruct` (`Q4_K_M`, 30.5B total / 3.3B active parameters, 48 layers, 128 routed experts, top-8 active)** on the **RTX 5060 8,151 MiB GDDR7 (`448 GB/s`) + 32 GB DDR4-2133**. All raw JSON timings and `llama-server` logs are committed in [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/).
 
 | Config (`benchmarks/runs/agent_ctx/`) | Context (`-c`) | `--n-cpu-moe` | KV Cache (`-ctk` / `-ctv`) | Batch (`-b` / `-ub`) | VRAM Loaded (`nvidia-smi`) | Short Decode | Long-Context Prefill Speed | Decode at Long Depth |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `h_ctx16k_q8q4_ncmoe34_control` | `16,384` | `34` | `q8_0` / `q4_0` (`--no-op-offload`) | `512` / `256` | `7,020 MiB` (`7001 MHz`) | `15.88 tok/s` | `27.40 tok/s` (`3,160` tok in `115.32s`) | `5.67 tok/s` |
-| **`i_ctx16k_q8q8_ncmoe34_gpuprefill`** | **`16,384`** | **`34`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,485 MiB` (`13801 MHz`)** | **`21.14 tok/s`** | **`411.27 tok/s` (`3,160` tok in `7.68s` — `15.0x`)** | **`20.71 tok/s` (`3.65x`)** |
+| **`i_ctx16k_q8q8_ncmoe34_gpuprefill`** | **`16,384`** | **`34`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,485 MiB` (`13801 MHz`)** | **`21.14 tok/s`** | **`411.27 tok/s` (`3,160` tok in `7.68s`, `15.0x`)** | **`20.71 tok/s` (`3.65x`)** |
 | **`r_ctx32k_q8q8_ncmoe36_gpuprefill`** | **`32,768`** | **`36`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,689 MiB` (`13801 MHz`)** | **`19.51 tok/s`** | **`452.53 tok/s` (`8,909` tok in `19.69s`)** | **`18.23 tok/s`** |
 | **`s_ctx32k_q8q8_ncmoe37_gpuprefill` (Default `-Mode Agent`)** | **`32,768`** | **`37`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,365 MiB` (`13801 MHz`)** | **`21.40 tok/s`** | **`446.86 tok/s` (`8,909` tok in `19.94s`)** | **`19.88 tok/s`** |
 | **`t_ctx64k_q8q8_ncmoe42_gpuprefill`** | **`65,536`** | **`42`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,341 MiB` (`13801 MHz`)** | **`18.86 tok/s`** | **`380.52 tok/s` (`23,756` tok in `62.43s`)** | **`14.04 tok/s`** |
@@ -81,7 +81,7 @@ Executed by [`benchmarks/bench_swe_lite.py`](benchmarks/bench_swe_lite.py) again
 ### 2. EvalPlus HumanEval & HumanEval+ (`12/12 = 100.0%` Base & 80× Plus Tests)
 
 Executed by [`benchmarks/bench_humaneval.py`](benchmarks/bench_humaneval.py) (`temperature = 0, top_k = 1, seed = 1`) through `http://127.0.0.1:8090/v1` and verified against the official EvalPlus `HumanEvalPlus-v0.1.10` ground-truth oracles ([`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json)):
-- **Problems Evaluated (`HumanEval/0` – `HumanEval/11`)**: `12`
+- **Problems Evaluated (`HumanEval/0` - `HumanEval/11`)**: `12`
 - **Base HumanEval Pass@1**: **`12 / 12` (`100.0%`)**
 - **EvalPlus HumanEval+ (80× extra edge-case tests) Pass@1**: **`12 / 12` (`100.0%`)**
 - **Completion Tokens / Mean Decode Speed**: `4,793` tokens at **`16.56 tok/s`** (`0` truncated).
@@ -91,7 +91,7 @@ Executed by [`benchmarks/bench_humaneval.py`](benchmarks/bench_humaneval.py) (`t
 Executed by [`vscode-extension/test/run-integration.js`](vscode-extension/test/run-integration.js) inside the real VS Code `1.141.0` Extension Host (`@vscode/test-electron`):
 - **Unit Test Suite ([`vscode-extension/test/unit.test.js`](vscode-extension/test/unit.test.js))**: **`11/11 PASS`** (OpenAI tool-call/result round-tripping, `content: null` assistant tool turns, SSE chunk reassembly across arbitrary byte boundaries, Jinja schema normalization, string-to-schema argument coercion, system-role mapping).
 - **Live Extension Host Integration ([`vscode-extension/test/integration/suite.js`](vscode-extension/test/integration/suite.js))**:
-  1. Discovers `qwen3-coder-30b-a3b` via `vscode.lm.selectChatModels({ vendor: 'harness' })` with **`maxInputTokens = 28,672`** (`32,768 - 4,096`).
+  1. Discovers `qwen3-coder-30b-a3b` via `vscode.lm.selectChatModels({ vendor: 'harness' })` with **`maxInputTokens = 128,000`** (`Math.max(128000, ctx - maxOutputTokens)` at `ctx = 32,768`).
   2. Streams a direct `sendRequest` response (`"PONG"`).
   3. Runs a real 3-turn native tool-calling loop with `vscode.LanguageModelChatToolMode.Auto` where the model calls `list_dir({"path":"."})` $\rightarrow$ receives `LanguageModelToolResultPart` $\rightarrow$ calls `read_file({"path":"config.txt"})` $\rightarrow$ extracts the randomly generated workspace build token (`HX-836884`).
 
@@ -105,7 +105,7 @@ Executed by [`vscode-extension/test/run-integration.js`](vscode-extension/test/r
 
 ---
 
-## 🏆 Skeptic's Trench 30B–32B Coder Torture-Test Ledger (2k Context Decode Sweep)
+## 🏆 Skeptic's Trench 30B-32B Coder Torture-Test Ledger (2k Context Decode Sweep)
 
 All 8 configurations below were executed on bare metal (**NVIDIA GeForce RTX 5060 8,151 MiB GDDR7 @ 448 GB/s + Intel Core i5-10400F 6C/12T + 32 GB DDR4-2133 dual-channel, PCIe Gen 3 x8**) by [`benchmarks/bench_elite_coder.py`](benchmarks/bench_elite_coder.py) under greedy decoding (`temperature = 0.0, top_k = 1, seed = 1`). Every raw `llama-server` log, `nvidia-smi` snapshot, and compiler/test output is committed in [`benchmarks/runs/elite_coder_trench/`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md).
 
@@ -127,14 +127,14 @@ Every configuration had to pass three software engineering gates:
 
 ### Empirical Hardware Laws Discovered & Proven on Bare Metal
 
-1. **Hybrid Sparse MoE Partitioning (`19.88–21.40 tok/s` in 32k Agent Mode; `16.37 tok/s` pooled in 2k Trench Mode)**:
-   - `Qwen3-Coder-30B-A3B-Instruct` (`Q4_K_M`, 30.5B total parameters, 48 layers, 128 routed experts per layer, top-8 active = 3.3B active parameters/token) offloads **100% of all 48 layers' shared GQA attention weights, KV cache, router gates, output head, plus 11–16 full MoE layers** into the RTX 5060's 448 GB/s GDDR7 via `-ngl 99 --n-cpu-moe 37` (at 32k ctx) or `--n-cpu-moe 32` (at 2k ctx).
-   - For the MoE layers whose expert weights reside in host DDR4, only `8 / 128 = 6.25%` of routed experts are read per token (`~0.70–0.81 GB` DDR4 read/token vs `14.46 GB/token` for Dense 32B), eliminating **94%–95% of the DDR4 memory-bus bottleneck** while preserving 30.5B-parameter repository and compiler knowledge.
+1. **Hybrid Sparse MoE Partitioning (`19.88-21.40 tok/s` in 32k Agent Mode; `16.37 tok/s` pooled in 2k Trench Mode)**:
+   - `Qwen3-Coder-30B-A3B-Instruct` (`Q4_K_M`, 30.5B total parameters, 48 layers, 128 routed experts per layer, top-8 active = 3.3B active parameters/token) offloads **100% of all 48 layers' shared GQA attention weights, KV cache, router gates, output head, plus 11-16 full MoE layers** into the RTX 5060's 448 GB/s GDDR7 via `-ngl 99 --n-cpu-moe 37` (at 32k ctx) or `--n-cpu-moe 32` (at 2k ctx).
+   - For the MoE layers whose expert weights reside in host DDR4, only `8 / 128 = 6.25%` of routed experts are read per token (`~0.70-0.81 GB` DDR4 read/token vs `14.46 GB/token` for Dense 32B), eliminating **94%-95% of the DDR4 memory-bus bottleneck** while preserving 30.5B-parameter repository and compiler knowledge.
 2. **The Sparse MoE Expert-Union Batching Law (`m5` vs `m3` & `m2`)**:
    - In a **Dense 32B** model (`c5`), verifying a speculative batch of $M = K+1 = 8$ tokens reads the exact same `12.61 GiB` (`12,914.54 MiB`) of DDR4 weights as $M = 1$, turning speculative batching into a **3.36× speedup (`3.90 tok/s` pooled, `4.80 tok/s` peak at `96.2%` draft acceptance)**.
-   - In a **128-expert Top-8 Sparse MoE** model (`Qwen3-Coder-30B-A3B`), $M = 1$ activates only 8 experts (`6.25%`) per layer, whereas verifying a batch of $M = 7$ speculative tokens activates the **union** of 7 tokens' Top-8 selections (`~35–45` unique experts/layer = `27%–35%` of each CPU MoE layer), multiplying DDR4 expert reads per verification sweep by 4–5×. Thus zero-draft MoE (`m5`: **`16.37 tok/s`**) outperforms both `ngram-mod` (`m2`: `15.37 tok/s`) and neural-drafted MoE (`m3`: `11.59 tok/s` pooled).
+   - In a **128-expert Top-8 Sparse MoE** model (`Qwen3-Coder-30B-A3B`), $M = 1$ activates only 8 experts (`6.25%`) per layer, whereas verifying a batch of $M = 7$ speculative tokens activates the **union** of 7 tokens' Top-8 selections (`~35-45` unique experts/layer = `27%-35%` of each CPU MoE layer), multiplying DDR4 expert reads per verification sweep by 4-5×. Thus zero-draft MoE (`m5`: **`16.37 tok/s`**) outperforms both `ngram-mod` (`m2`: `15.37 tok/s`) and neural-drafted MoE (`m3`: `11.59 tok/s` pooled).
 3. **The Windows WDDM Physical GDDR7 Spillover Cliff (`m5` vs `m4`, `c5` vs `c6`)**:
-   - On an 8,151 MiB GPU under Windows 11 WDDM, over-allocating model layers so that CUDA buffers spill into Shared GPU Memory over PCIe Gen 3 x8 degrades throughput by 13%–20%. Sizing `--n-cpu-moe 34` (16k ctx), `--n-cpu-moe 37` (32k ctx), and `--n-cpu-moe 42` (64k ctx) keeps total VRAM at `7,341–7,485 MiB` (`< 8,151 MiB`) with zero PCIe page thrashing.
+   - On an 8,151 MiB GPU under Windows 11 WDDM, over-allocating model layers so that CUDA buffers spill into Shared GPU Memory over PCIe Gen 3 x8 degrades throughput by 13%-20%. Sizing `--n-cpu-moe 34` (16k ctx), `--n-cpu-moe 37` (32k ctx), and `--n-cpu-moe 42` (64k ctx) keeps total VRAM at `7,341-7,485 MiB` (`< 8,151 MiB`) with zero PCIe page thrashing.
 
 ---
 
@@ -159,12 +159,12 @@ Every standalone GPU kernel benchmark below uses explicit `ctx.synchronize()` (`
 
 | Evaluation Task / Primitive | Verified Measurement | Hardware Grounding / Verification Mechanism |
 | :--- | :--- | :--- |
-| **30B Sparse MoE 32k Agent Mode (`s_ctx32k_q8q8_ncmoe37_gpuprefill`)** | **`446.86 tok/s` prefill**, **`19.88–21.40 tok/s` decode** | `-c 32768 --n-cpu-moe 37 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024 --jinja` (`7,365 MiB` VRAM); see [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/s_ctx32k_q8q8_ncmoe37_gpuprefill.json) |
-| **30B Sparse MoE 64k Agent Mode (`t_ctx64k_q8q8_ncmoe42_gpuprefill`)** | **`380.52 tok/s` prefill**, **`14.04–18.86 tok/s` decode** | `-c 65536 --n-cpu-moe 42 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024` (`7,341 MiB` VRAM); see [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/t_ctx64k_q8q8_ncmoe42_gpuprefill.json) |
+| **30B Sparse MoE 32k Agent Mode (`s_ctx32k_q8q8_ncmoe37_gpuprefill`)** | **`446.86 tok/s` prefill**, **`19.88-21.40 tok/s` decode** | `-c 32768 --n-cpu-moe 37 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024 --jinja` (`7,365 MiB` VRAM); see [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/s_ctx32k_q8q8_ncmoe37_gpuprefill.json) |
+| **30B Sparse MoE 64k Agent Mode (`t_ctx64k_q8q8_ncmoe42_gpuprefill`)** | **`380.52 tok/s` prefill**, **`14.04-18.86 tok/s` decode** | `-c 65536 --n-cpu-moe 42 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024` (`7,341 MiB` VRAM); see [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/t_ctx64k_q8q8_ncmoe42_gpuprefill.json) |
 | **30B Sparse MoE 2k Trench Mode (`m5`, `Qwen3-Coder-30B-A3B`)** | **`16.37 tok/s` pooled** (`16.53 tok/s` Rust, `78.0 tok/s` prefill, `3/3` PASS) | `-ngl 99 --n-cpu-moe 32` (`6,463.4 MiB` GDDR7 + `11,227.9 MiB` DDR4); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
 | **32B Dense Coder + `0.5B` Drafter (`c5`, `Qwen2.5-Coder-32B`)** | **`3.90 tok/s` pooled** (`4.80 tok/s` Rust, `96.2%` draft acc, `3/3` PASS) | `-ngl 20` + `-ngld 99` (`6,013.2 MiB` GDDR7); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
 | **14B Dense Coder + `0.5B` Drafter (`d1`, `Qwen2.5-Coder-14B`)** | **`15.89 tok/s` pooled** (`19.17 tok/s` Rust, `98.7%` draft acc, `3/3` PASS) | `-ngl 38` + `-ngld 99` (`6,074.8 MiB` GDDR7); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
-| **Activation-Sparse GPU INT4 GEMV (`sparse_gemv_q4.wgsl`)** | **`215.05 μs`** at 75% sparsity (vs **`311.10 μs`** dense Q4 & **`752.03 μs`** FP32 — **1.45× / 3.50× faster**) | Standalone `wgpu` kernel benchmark (`Maintain::Wait`) on RTX 5060 ($M=1, K=5120, N=5120$); see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
+| **Activation-Sparse GPU INT4 GEMV (`sparse_gemv_q4.wgsl`)** | **`215.05 μs`** at 75% sparsity (vs **`311.10 μs`** dense Q4 & **`752.03 μs`** FP32; **1.45× / 3.50× faster**) | Standalone `wgpu` kernel benchmark (`Maintain::Wait`) on RTX 5060 ($M=1, K=5120, N=5120$); see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
 | **Native GPU Top-8 MoE Router (`moe_router_topk.wgsl`)** | **8 speculative tokens × 128 experts** (`#12: 0.127, #109: 0.126, #60: 0.126`) | Standalone `wgpu` WGSL Top-8 softmax routing verified against CPU reference; see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
 | **Real GGUF Weight Extraction & GPU Execution (`[9/9]`)** | **`[1×5120] -> [1×64]`** (`y[0..3] = [-0.0654, -0.1096, 0.0423]`) | Mmaps `Qwen2.5-Coder-32B-Q4_K_M`, unpacks `blk.0.attn_norm.weight` + `blk.0.attn_q.weight` (`Q4_K`), runs on RTX 5060 |
 | **Native GPU 32B SwiGLU & RMSNorm** | **`435.08 μs` (`8,133.9 M-elem/s`)** & **`766.89 μs` (`1.34M tok/s`)** | Standalone `wgpu` kernel benchmark ($128 \times 27648$ FFN & $1024 \times 5120$ hidden); see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
@@ -193,7 +193,7 @@ cargo run --release -p harness-cli -- serve --port 8090 --backend http://127.0.0
 ### 2. Install & Use the Native VS Code Chat Provider Extension (`vscode-extension/`)
 ```powershell
 # Copy the extension into your VS Code extensions folder
-$extDest = "$env:USERPROFILE\.vscode\extensions\harness-local.harness-vscode-0.1.0"
+$extDest = "$env:USERPROFILE\.vscode\extensions\harness-local.harness-vscode-1.0.0"
 New-Item -ItemType Directory -Force -Path "$extDest\lib" | Out-Null
 Copy-Item .\vscode-extension\package.json, .\vscode-extension\extension.js, .\vscode-extension\README.md -Destination $extDest -Force
 Copy-Item .\vscode-extension\lib\openai.js -Destination "$extDest\lib\openai.js" -Force

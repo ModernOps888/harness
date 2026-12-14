@@ -14,7 +14,7 @@ export default function App() {
   const [showReportModal, setShowReportModal] = useState(false);
   const [showHardwareModal, setShowHardwareModal] = useState(false);
   const [hardware, setHardware] = useState<HardwareProfile | null>(null);
-  const [selectedModel, setSelectedModel] = useState('qwen3-30b-a3b');
+  const [selectedModel, setSelectedModel] = useState('qwen3-coder-30b-a3b');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [tokPerSec, setTokPerSec] = useState(0);
@@ -25,16 +25,15 @@ export default function App() {
   const [speculativeAcceptance, setSpeculativeAcceptance] = useState(0);
   const [confidenceScore, setConfidenceScore] = useState(0);
 
-  // Bio-Evolutionary & Safety State
+  // Wired request parameters & server /metrics telemetry
   const [spikingSparsity, setSpikingSparsity] = useState(0);
   const [spikingThreshold, setSpikingThreshold] = useState(0.35);
   const [lateralContrast, setLateralContrast] = useState(1.8);
-  const [stigmergyEnabled, setStigmergyEnabled] = useState(true);
-  const [hippocampusConsolidated, setHippocampusConsolidated] = useState(false);
-
   const [constrainedMode, setConstrainedMode] = useState('none');
-  const [coveEnabled, setCoveEnabled] = useState(true);
-  const [tokenCompressionRatio, setTokenCompressionRatio] = useState(0.85);
+  const [pagedFreeBlocks, setPagedFreeBlocks] = useState(0);
+  const [pagedTotalBlocks, setPagedTotalBlocks] = useState(0);
+  const [totalTokensStreamed, setTotalTokensStreamed] = useState(0);
+  const [engineStatus, setEngineStatus] = useState('offline');
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -66,9 +65,21 @@ export default function App() {
           if (data.hardware) {
             setHardware(data.hardware);
           }
+          if (typeof data.paged_attn_free_blocks === 'number') {
+            setPagedFreeBlocks(data.paged_attn_free_blocks);
+          }
+          if (typeof data.paged_attn_total_blocks === 'number') {
+            setPagedTotalBlocks(data.paged_attn_total_blocks);
+          }
+          if (typeof data.total_tokens_streamed === 'number') {
+            setTotalTokensStreamed(data.total_tokens_streamed);
+          }
+          if (typeof data.status === 'string') {
+            setEngineStatus(data.status);
+          }
         }
       } catch {
-        // Server offline: leave telemetry at its last measured value (or empty); never substitute constants.
+        setEngineStatus('offline');
       }
     };
 
@@ -76,14 +87,6 @@ export default function App() {
     const interval = setInterval(fetchMetrics, 3000);
     return () => clearInterval(interval);
   }, []);
-
-  const handleTriggerConsolidation = () => {
-    setHippocampusConsolidated(true);
-    setKvFragmentation(0.0);
-    setTimeout(() => {
-      setHippocampusConsolidated(false);
-    }, 8000);
-  };
 
   const handleSendMessage = async (text: string) => {
     const userMsg: ChatMessage = {
@@ -101,7 +104,10 @@ export default function App() {
 
     setMessages((prev) => [...prev, userMsg, initialAssistantMsg]);
     setIsStreaming(true);
+    setTtftMs(0);
     abortControllerRef.current = new AbortController();
+    const reqStartedAt = performance.now();
+    let firstTokenRecorded = false;
 
     try {
       const response = await fetch('/v1/chat/completions', {
@@ -137,8 +143,8 @@ export default function App() {
 
         for (const line of lines) {
           const trimmed = line.trim();
-          if (trimmed.startsWith('data: ')) {
-            const jsonStr = trimmed.slice(6);
+          if (trimmed.startsWith('data:')) {
+            const jsonStr = trimmed.slice(5).trimStart();
             if (jsonStr === '[DONE]') continue;
             try {
               const data = JSON.parse(jsonStr);
@@ -157,10 +163,15 @@ export default function App() {
                       : msg
                   )
                 );
+                if (data.harness.tokens_per_second !== undefined) setTokPerSec(data.harness.tokens_per_second);
                 if (data.harness.confidence_score !== undefined) setConfidenceScore(data.harness.confidence_score);
               }
               const delta = data.choices?.[0]?.delta?.content;
               if (delta) {
+                if (!firstTokenRecorded) {
+                  firstTokenRecorded = true;
+                  setTtftMs(Math.round(performance.now() - reqStartedAt));
+                }
                 setMessages((prev) =>
                   prev.map((msg) =>
                     msg.id === assistantMsgId ? { ...msg, content: msg.content + delta } : msg
@@ -290,23 +301,19 @@ export default function App() {
           />
         </div>
 
-        {/* Anti-Hallucination & Token Optimization Controls */}
+        {/* Guardrail Controls & Live Server Telemetry */}
         <div className="px-4">
           <SafetyPanel
             constrainedMode={constrainedMode}
             onSetConstrainedMode={setConstrainedMode}
-            coveEnabled={coveEnabled}
-            onToggleCove={() => setCoveEnabled(!coveEnabled)}
-            tokenCompressionRatio={tokenCompressionRatio}
-            onSetCompressionRatio={setTokenCompressionRatio}
             spikingThreshold={spikingThreshold}
             onSetSpikingThreshold={setSpikingThreshold}
             lateralContrast={lateralContrast}
             onSetLateralContrast={setLateralContrast}
-            stigmergyEnabled={stigmergyEnabled}
-            onToggleStigmergy={() => setStigmergyEnabled(!stigmergyEnabled)}
-            hippocampusConsolidated={hippocampusConsolidated}
-            onTriggerConsolidation={handleTriggerConsolidation}
+            pagedFreeBlocks={pagedFreeBlocks}
+            pagedTotalBlocks={pagedTotalBlocks}
+            totalTokensStreamed={totalTokensStreamed}
+            engineStatus={engineStatus}
           />
         </div>
 

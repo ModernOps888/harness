@@ -1,6 +1,6 @@
 [package]
 name = "harness-core"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Core tensor, device, dtype, and configuration types for HARNESS LLM engine"
 

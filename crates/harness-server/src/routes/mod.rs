@@ -2,29 +2,54 @@ pub mod chat;
 pub mod metrics;
 pub mod models;
 
-use axum::extract::DefaultBodyLimit;
-use axum::http::HeaderValue;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::{header, HeaderValue};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use crate::state::AppState;
 
 /// Only loopback web origins may call the API from a browser (the server has no auth).
-/// The host is parsed and compared EXACTLY: `http://localhost.evil.com` must not pass.
+/// Uses strict `url::Url` parsing to reject userinfo (`http://localhost:@evil.com`),
+/// lookalike domains (`http://localhost.evil.com`), paths, queries, fragments, and non-HTTP schemes.
 pub fn is_loopback_origin(origin: &HeaderValue) -> bool {
-    let o = origin.to_str().unwrap_or("");
-    let rest = match o.strip_prefix("http://").or_else(|| o.strip_prefix("https://")) {
-        Some(r) => r,
-        None => return false,
+    let Ok(raw) = origin.to_str() else {
+        return false;
     };
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = if let Some(stripped) = authority.strip_prefix('[') {
-        // IPv6 literal: [::1]:3000
-        stripped.split(']').next().unwrap_or("")
-    } else {
-        authority.split(':').next().unwrap_or("")
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    if parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
+        return false;
+    }
+    match parsed.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(url::Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
+        None => false,
+    }
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    );
+    resp
 }
 
 pub fn create_router(state: AppState) -> Router {
@@ -48,6 +73,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/tokenize", post(chat::tokenize))
         .route("/apply-template", post(chat::apply_template))
         .layer(cors)
+        .layer(middleware::from_fn(security_headers))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(state)
 }
@@ -77,5 +103,8 @@ mod tests {
         assert!(!ok("vscode-webview://abc"));
         assert!(!ok("null"));
         assert!(!ok("http://localhostx"));
+        assert!(!ok("http://localhost:@evil.com"));
+        assert!(!ok("http://user:pass@localhost:3000"));
+        assert!(!ok("http://localhost:3000/evil"));
     }
 }

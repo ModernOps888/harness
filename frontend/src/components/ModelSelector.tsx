@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Layers } from 'lucide-react';
 
 export interface ModelOption {
@@ -8,13 +8,13 @@ export interface ModelOption {
   params: string;
   quant: string;
   context: string;
-  mode: 'Sparse-MoE' | '32B-Speculative' | 'Single-GPU' | '70B-LayerStream';
+  mode: 'Sparse-MoE' | '32B-Speculative' | 'Single-GPU' | '70B-LayerStream' | 'Live';
   badgeColor: string;
 }
 
-export const AVAILABLE_MODELS: ModelOption[] = [
+export const FALLBACK_MODELS: ModelOption[] = [
   {
-    id: 'qwen3-30b-a3b',
+    id: 'qwen3-coder-30b-a3b',
     name: 'Qwen3 Coder: 30B-A3B MoE (Agent 32k)',
     family: 'Alibaba Cloud (48L, 128x8 Experts)',
     params: '30.5B Total / 3.3B Active',
@@ -61,12 +61,61 @@ interface Props {
 }
 
 export const ModelSelector: React.FC<Props> = ({ selectedModel, onSelectModel }) => {
+  const [models, setModels] = useState<ModelOption[]>(FALLBACK_MODELS);
+  const [isLive, setIsLive] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadModels = async () => {
+      try {
+        const res = await fetch('/v1/models');
+        if (!res.ok) return;
+        const payload = await res.json();
+        const data = Array.isArray(payload?.data) ? payload.data : [];
+        if (cancelled || data.length === 0) return;
+
+        const mapped: ModelOption[] = data
+          .filter((m: { id?: string }) => typeof m?.id === 'string' && m.id.length > 0)
+          .map((m: { id: string; owned_by?: string; meta?: { n_ctx_train?: number } }) => {
+            const known = FALLBACK_MODELS.find(
+              (f) => f.id.toLowerCase() === m.id.toLowerCase()
+            );
+            if (known) return { ...known, id: m.id };
+            return {
+              id: m.id,
+              name: m.id,
+              family: m.owned_by || 'Backend /v1/models',
+              params: 'Loaded',
+              quant: 'Live backend model',
+              context: m.meta?.n_ctx_train ? `${m.meta.n_ctx_train.toLocaleString()} train ctx` : 'Runtime ctx',
+              mode: 'Live',
+              badgeColor: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10',
+            };
+          });
+
+        if (mapped.length > 0 && !cancelled) {
+          setModels(mapped);
+          setIsLive(true);
+          if (!mapped.some((m) => m.id === selectedModel)) {
+            onSelectModel(mapped[0].id);
+          }
+        }
+      } catch {
+        // Backend offline: retain qwen3-coder-30b-a3b fallback list.
+      }
+    };
+    loadModels();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="flex flex-col gap-2 p-4 bg-[#0a0f1d] border-b border-slate-800">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           <Layers className="w-3.5 h-3.5 text-emerald-400" />
-          Active Model Engine (Bare-Metal Verified on RTX 5060 8GB GDDR7)
+          Active Model Engine ({isLive ? 'Live /v1/models' : 'Offline Fallback: qwen3-coder-30b-a3b'})
         </span>
         <span className="text-[11px] font-mono text-emerald-400">
           Zero-Copy Mmap GGUF + wgpu Vulkan/CUDA Active
@@ -74,7 +123,7 @@ export const ModelSelector: React.FC<Props> = ({ selectedModel, onSelectModel })
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 mt-1">
-        {AVAILABLE_MODELS.map((model) => {
+        {models.map((model) => {
           const isSelected = selectedModel === model.id;
           return (
             <button

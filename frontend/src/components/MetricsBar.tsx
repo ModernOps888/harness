@@ -98,15 +98,15 @@ export const MetricsBar: React.FC<MetricsProps> = ({
         <div className="flex items-center justify-between text-xs text-slate-400">
           <span className="flex items-center gap-1.5 font-medium">
             <Activity className="w-3.5 h-3.5 text-cyan-400" />
-            GPU Prefill (32k)
+            TTFT Latency
           </span>
-          <span className="text-[10px] bg-cyan-500/10 text-cyan-300 px-1.5 py-0.5 rounded border border-cyan-500/20">q8_0/q8_0</span>
+          <span className="text-[10px] bg-cyan-500/10 text-cyan-300 px-1.5 py-0.5 rounded border border-cyan-500/20">Measured</span>
         </div>
         <div className="mt-2 flex items-baseline gap-1">
           <span className="text-2xl font-bold font-mono text-cyan-300">
-            446.9
+            {ttftMs > 0 ? ttftMs.toFixed(0) : '--'}
           </span>
-          <span className="text-xs text-slate-500 font-mono">tok/s</span>
+          <span className="text-xs text-slate-500 font-mono">ms</span>
         </div>
       </div>
 

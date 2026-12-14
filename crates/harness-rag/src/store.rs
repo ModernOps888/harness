@@ -29,16 +29,16 @@ impl VectorStore {
     }
 
     pub fn insert(&self, chunk: DocumentChunk, embedding: Vec<f32>) {
-        let mut chunks = self.chunks.write().unwrap();
-        let mut embeddings = self.embeddings.write().unwrap();
+        let mut chunks = self.chunks.write().unwrap_or_else(|e| e.into_inner());
+        let mut embeddings = self.embeddings.write().unwrap_or_else(|e| e.into_inner());
         chunks.push(chunk);
         embeddings.push(embedding);
     }
 
     /// Fast parallel cosine similarity search
     pub fn search(&self, query_emb: &[f32], top_k: usize) -> Vec<ScoredDocument> {
-        let chunks = self.chunks.read().unwrap();
-        let embeddings = self.embeddings.read().unwrap();
+        let chunks = self.chunks.read().unwrap_or_else(|e| e.into_inner());
+        let embeddings = self.embeddings.read().unwrap_or_else(|e| e.into_inner());
 
         if embeddings.is_empty() {
             return Vec::new();

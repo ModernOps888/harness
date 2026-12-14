@@ -251,19 +251,12 @@ fn compact_description(desc: &str, max_chars: usize) -> String {
 }
 
 fn normalize_openai_request(body: &mut Value) {
-    let mut user_text_lower = String::new();
     if let Some(msgs) = body.get_mut("messages").and_then(|m| m.as_array_mut()) {
         for msg in msgs.iter_mut() {
             if let Some(obj) = msg.as_object_mut() {
                 let role = obj.get("role").and_then(|r| r.as_str()).unwrap_or("").to_string();
                 if role == "developer" {
                     obj.insert("role".to_string(), json!("system"));
-                }
-                if role == "user" {
-                    if let Some(c) = obj.get("content") {
-                        user_text_lower.push_str(&content_text(c).to_lowercase());
-                        user_text_lower.push(' ');
-                    }
                 }
                 if obj.get("role").and_then(|r| r.as_str()) == Some("assistant")
                     && obj.contains_key("tool_calls")
@@ -277,39 +270,6 @@ fn normalize_openai_request(body: &mut Value) {
     let mut has_many_tools = false;
     if let Some(tools) = body.get_mut("tools").and_then(|t| t.as_array_mut()) {
         has_many_tools = tools.len() > 10;
-        // When VS Code AgentHost / Copilot CLI attaches 5+ MCP servers (e.g. 40+ GitHub remote MCP tools
-        // + Android mobile tools + 35 built-in tools = 80+ tools), filter out heavy external domain
-        // MCP tools unless the user prompt mentions their domain, so prefill stays fast and fits 32k ctx.
-        if tools.len() > 20 {
-            let wants_mobile = ["mobile", "android", "device", "phone", "adb", "emulator", "artemis", "screen"]
-                .iter()
-                .any(|kw| user_text_lower.contains(kw));
-            let wants_github = ["github", "issue", "pull request", "pull_request", "pr ", "branch", "fork", "gist", "workflow", "action"]
-                .iter()
-                .any(|kw| user_text_lower.contains(kw));
-            tools.retain(|tool| {
-                let name = tool
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                if !wants_mobile && (name.starts_with("mobile_") || name.contains("artemis")) {
-                    return false;
-                }
-                if !wants_github
-                    && (name.contains("github")
-                        || name.starts_with("mcp_github")
-                        || name.starts_with("github_")
-                        || name.ends_with("_pull_request")
-                        || name.ends_with("_issue")
-                        || name.ends_with("_issues"))
-                {
-                    return false;
-                }
-                true
-            });
-        }
         let strip_prose = tools.len() > 10;
         for tool in tools.iter_mut() {
             if let Some(func) = tool.get_mut("function").and_then(|f| f.as_object_mut()) {
@@ -376,7 +336,7 @@ pub async fn chat_completions(
         .get("model")
         .and_then(|m| m.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| state.model_name.read().unwrap().clone());
+        .unwrap_or_else(|| state.model_name.read().unwrap_or_else(|e| e.into_inner()).clone());
     let stream_mode = body.get("stream").and_then(|s| s.as_bool()).unwrap_or(false);
 
     let resolved = state.backend.resolve_model_smart(&requested_model).await;
@@ -553,6 +513,7 @@ fn stream_passthrough(
                 resp
             }
         };
+        const MAX_SSE_LINE_BYTES: usize = 8 * 1024 * 1024;
         let mut bytes = upstream.bytes_stream();
         let mut buf: Vec<u8> = Vec::new();
         let mut content = String::new();
@@ -578,6 +539,11 @@ fn stream_passthrough(
                     break;
                 }
             };
+            if buf.len().saturating_add(chunk.len()) > MAX_SSE_LINE_BYTES {
+                let err = json!({"error": {"message": "SSE line buffer exceeded 8 MiB limit", "type": "backend_stream_overflow"}});
+                let _ = sse_tx.send(Ok(Event::default().data(err.to_string()))).await;
+                return;
+            }
             buf.extend_from_slice(&chunk);
 
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {

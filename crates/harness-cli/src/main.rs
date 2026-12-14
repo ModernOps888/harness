@@ -26,7 +26,9 @@ struct Cli {
 enum Commands {
     /// Start the OpenAI-compatible HTTP/SSE API server
     Serve {
-        #[arg(short, long, default_value = "8090")]
+        #[arg(long, default_value = "127.0.0.1", env = "HARNESS_HOST")]
+        host: String,
+        #[arg(short, long, default_value = "8090", env = "HARNESS_PORT")]
         port: u16,
         #[arg(short, long, default_value = "default")]
         model: String,
@@ -128,7 +130,7 @@ enum Commands {
     },
     /// In-loop code quality check & deterministic AST syntax verification for JSON, Rust, Python
     CodeCheck {
-        #[arg(short, long, default_value = "{\"model\": \"llama-3-8b\", \"ctx\": 4096")]
+        #[arg(short, long, default_value = "{\"model\": \"qwen3-coder-30b-a3b\", \"ctx\": 4096")]
         code: String,
         #[arg(short, long, default_value = "json")]
         lang: String,
@@ -151,14 +153,14 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Serve { port, model, backend } => {
+        Commands::Serve { host, port, model, backend } => {
             println!("{}", "==================================================================".cyan());
             println!("{}", "  HARNESS LLM INFERENCE ENHANCEMENT ENGINE: SERVER MODE".bold().cyan());
             println!("{}", "==================================================================".cyan());
             println!("  Model: {}", model.green());
-            println!("  Port:  {}", port.to_string().yellow());
-            println!("  API:   http://localhost:{}/v1/chat/completions", port);
-            println!("  Stats: http://localhost:{}/metrics\n", port);
+            println!("  Bind:  {}:{}", host.yellow(), port.to_string().yellow());
+            println!("  API:   http://{}:{}/v1/chat/completions", host, port);
+            println!("  Stats: http://{}:{}/metrics\n", host, port);
 
             // Auto-detect or use explicit backend
             let backend_config = if let Some(url) = backend {
@@ -190,10 +192,15 @@ async fn main() -> anyhow::Result<()> {
             };
 
             let state = harness_server::AppState::new().with_backend(backend_config);
-            *state.model_name.write().unwrap() = model;
+            *state.model_name.write().unwrap_or_else(|e| e.into_inner()) = model;
 
             let app = harness_server::routes::create_router(state);
-            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let ip: std::net::IpAddr = if host.eq_ignore_ascii_case("localhost") {
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+            } else {
+                host.parse()?
+            };
+            let addr = std::net::SocketAddr::new(ip, port);
             let listener = tokio::net::TcpListener::bind(addr).await?;
             axum::serve(listener, app).await?;
         }
@@ -551,7 +558,7 @@ async fn main() -> anyhow::Result<()> {
                 println!("==================================================================\n");
             } else {
                 println!("  {} No live backend detected on :8089 or :11434.", "NOTICE:".yellow());
-                println!("  Launch the dedicated 32B Coder + 1.5B Speculative server via `./launch_qwen32b_coder.ps1` or `python server_runner.py`.");
+                println!("  Launch the dedicated 32B Coder + 1.5B Speculative server via `./launch_qwen32b_coder.ps1`.");
                 println!("  Running 64-layer Qwen2.5-Coder-32B pipeline architectural verification:\n");
 
                 let mut streamer = TemporalLayerStreamer::new(&config_32b, (hw.vram_gb as usize).max(8) * 1024 * 1024 * 1024);
@@ -1056,7 +1063,7 @@ async fn main() -> anyhow::Result<()> {
 r#"# HARNESS: Official Systems Telemetry & Hardware Report
 
 **Generated:** {} UTC  
-**Engine Version:** 0.1.0 (Pure-Rust, Zero Python Runtime)  
+**Engine Version:** 1.0.0 (Pure-Rust, Zero Python Runtime)  
 **Host Architecture:** {} ({})  
 **Target Accelerator:** {}  
 **Host System RAM:** {:.1} GB (Unified Memory: {})  
@@ -1169,7 +1176,7 @@ $$\text{{Throughput (tok/s)}} \le \frac{{\text{{Memory Bandwidth (GB/s)}}}}{{\te
                     println!("  • 32B Coder Engine:   {}", "ONLINE (http://127.0.0.1:8089 - Qwen2.5-Coder-32B + 1.5B Speculative)".bold().green());
                 }
                 Err(_) => {
-                    println!("  • 32B Coder Engine:   {}", "OFFLINE (Start with `./launch_qwen32b_coder.ps1` or `python server_runner.py`)".yellow());
+                    println!("  • 32B Coder Engine:   {}", "OFFLINE (Start with `./launch_qwen32b_coder.ps1`)".yellow());
                 }
             }
             match std::net::TcpStream::connect("127.0.0.1:8080") {

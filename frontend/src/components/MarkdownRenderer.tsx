@@ -137,9 +137,9 @@ function highlightSyntax(line: string, _language: string): React.ReactNode {
     return <span className="text-slate-500 italic">{line}</span>;
   }
 
-  // Keywords
-  const keywords = /\b(fn|pub|struct|impl|enum|let|mut|if|else|match|for|in|while|return|use|mod|const|static|async|await|type|class|interface|def|import|from|export|function|const|val|var)\b/g;
-  const types = /\b(Self|usize|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool|str|String|Vec|Option|Result|Some|None|Ok|Err|Tensor|Device|Arc|Mutex|RwLock)\b/g;
+  // Keywords & Types (no /g flag so .test() is stateless)
+  const keywords = /^(?:fn|pub|struct|impl|enum|let|mut|if|else|match|for|in|while|return|use|mod|const|static|async|await|type|class|interface|def|import|from|export|function|val|var)$/;
+  const types = /^(?:Self|usize|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool|str|String|Vec|Option|Result|Some|None|Ok|Err|Tensor|Device|Arc|Mutex|RwLock)$/;
 
   // Render tokens
   const parts = line.split(/("[^"]*"|'[^']*'|\b(?:fn|pub|struct|impl|enum|let|mut|if|else|match|for|in|while|return|use|mod|const|static|async|await|type|class|interface|def|import|from|export|function|const|val|var|Self|usize|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool|str|String|Vec|Option|Result|Some|None|Ok|Err|Tensor|Device|Arc|Mutex|RwLock)\b)/g);

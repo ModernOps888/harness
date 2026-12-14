@@ -1,6 +1,6 @@
 [package]
 name = "harness-models"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Model architecture implementations (Llama 4, Qwen 3, DeepSeek V4 MoE, Phi-4) for HARNESS"
 

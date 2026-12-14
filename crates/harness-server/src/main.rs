@@ -18,7 +18,17 @@ async fn main() -> anyhow::Result<()> {
     // CORS is configured (loopback-only) inside `create_router`.
     let app = create_router(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8090));
+    let host = std::env::var("HARNESS_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let port: u16 = std::env::var("HARNESS_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8090);
+    let ip: std::net::IpAddr = if host.eq_ignore_ascii_case("localhost") {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    } else {
+        host.parse()?
+    };
+    let addr = SocketAddr::new(ip, port);
     info!("🚀 HARNESS Server listening on http://{}", addr);
     info!("🔗 OpenAI API endpoint: http://{}/v1/chat/completions", addr);
     info!("📊 Telemetry & safety metrics: http://{}/metrics", addr);

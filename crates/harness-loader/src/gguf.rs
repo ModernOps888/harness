@@ -5,11 +5,16 @@ use harness_core::{
 use memmap2::Mmap;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
 pub const GGUF_MAGIC: u32 = 0x46554747; // "GGUF" in Little Endian
 pub const GGUF_DEFAULT_ALIGNMENT: u64 = 32;
+pub const MAX_DIMS: usize = 16;
+pub const MAX_RECURSION_DEPTH: usize = 16;
+pub const MAX_GGUF_STRING_LEN: usize = 64 * 1024 * 1024;
+pub const MAX_KV_COUNT: u64 = 1_000_000;
+pub const MAX_TENSOR_COUNT: u64 = 1_000_000;
 
 /// Descriptor for an individual tensor in the GGUF tensor index
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,18 +31,41 @@ impl GgufTensorInfo {
         if self.dimensions.is_empty() {
             0
         } else {
-            self.dimensions.iter().copied().product()
+            self.dimensions
+                .iter()
+                .copied()
+                .try_fold(1u64, |acc, d| acc.checked_mul(d))
+                .unwrap_or(u64::MAX)
         }
+    }
+
+    /// Checked byte size calculation for tensor weight payload
+    pub fn checked_byte_size(&self) -> Result<usize> {
+        let elems_u64 = if self.dimensions.is_empty() {
+            0u64
+        } else {
+            self.dimensions
+                .iter()
+                .copied()
+                .try_fold(1u64, |acc, d| acc.checked_mul(d))
+                .ok_or_else(|| HarnessError::ModelLoad("GGUF tensor element count overflow".into()))?
+        };
+        let elems = usize::try_from(elems_u64)
+            .map_err(|_| HarnessError::ModelLoad("GGUF tensor element count exceeds usize".into()))?;
+        let (block_elems, block_bytes) = ggml_type_block_geometry(self.ggml_type);
+        if block_elems == 0 {
+            return elems
+                .checked_mul(4)
+                .ok_or_else(|| HarnessError::ModelLoad("GGUF tensor byte size overflow".into()));
+        }
+        (elems / block_elems)
+            .checked_mul(block_bytes)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF tensor byte size overflow".into()))
     }
 
     /// Estimate the byte size of this tensor based on its GGML quantization block format
     pub fn byte_size(&self) -> usize {
-        let elems = self.num_elements() as usize;
-        let (block_elems, block_bytes) = ggml_type_block_geometry(self.ggml_type);
-        if block_elems == 0 {
-            return elems * 4;
-        }
-        (elems / block_elems) * block_bytes
+        self.checked_byte_size().unwrap_or(usize::MAX)
     }
 }
 
@@ -215,18 +243,26 @@ impl GgufReader {
                 HarnessError::ModelLoad(format!("Tensor '{}' not found in GGUF", tensor_name))
             })?;
 
-        let start = (meta.data_offset + info.offset) as usize;
-        let byte_len = info.byte_size();
-        if start.saturating_add(byte_len) > mmap.len() {
+        let start_u64 = meta
+            .data_offset
+            .checked_add(info.offset)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF tensor offset overflow".into()))?;
+        let start = usize::try_from(start_u64)
+            .map_err(|_| HarnessError::ModelLoad("GGUF tensor offset exceeds usize".into()))?;
+        let byte_len = info.checked_byte_size()?;
+        let end = start
+            .checked_add(byte_len)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF tensor slice end overflow".into()))?;
+        if end > mmap.len() {
             return Err(HarnessError::ModelLoad(format!(
                 "Tensor '{}' slice [{}..{}] exceeds GGUF file length {}",
                 tensor_name,
                 start,
-                start.saturating_add(byte_len),
+                end,
                 mmap.len()
             )));
         }
-        let raw = &mmap[start..start + byte_len];
+        let raw = &mmap[start..end];
         let total_elems = (info.num_elements() as usize).min(max_elements);
 
         let values = match info.ggml_type {
@@ -290,6 +326,12 @@ impl GgufReader {
         let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
         let tensor_count = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
         let kv_count = u64::from_le_bytes(bytes[16..24].try_into().unwrap());
+        if kv_count > MAX_KV_COUNT || tensor_count > MAX_TENSOR_COUNT {
+            return Err(HarnessError::ModelLoad(format!(
+                "GGUF header counts exceed safety limits (kv={}, tensors={})",
+                kv_count, tensor_count
+            )));
+        }
 
         let mut metadata_kv = HashMap::new();
         let mut tensors = Vec::new();
@@ -317,11 +359,17 @@ impl GgufReader {
                     break;
                 }
             };
-            match Self::read_gguf_value(&mut cursor, val_type, &key, &mut metadata_kv) {
+            match Self::read_gguf_value(&mut cursor, val_type, &key, &mut metadata_kv, 0) {
                 Ok(val_str) => {
                     metadata_kv.insert(key, val_str);
                 }
-                Err(_) => {
+                Err(e) => {
+                    if e.to_string().contains("MAX_RECURSION_DEPTH")
+                        || e.to_string().contains("overflow")
+                        || e.to_string().contains("exceeds")
+                    {
+                        return Err(e);
+                    }
                     parsed_all_kvs = false;
                     break;
                 }
@@ -342,6 +390,12 @@ impl GgufReader {
                     Ok(d) => d as usize,
                     Err(_) => break,
                 };
+                if n_dims > MAX_DIMS {
+                    return Err(HarnessError::ModelLoad(format!(
+                        "GGUF tensor '{}' n_dims {} exceeds MAX_DIMS {}",
+                        name, n_dims, MAX_DIMS
+                    )));
+                }
                 let mut dimensions = Vec::with_capacity(n_dims);
                 let mut dim_ok = true;
                 for _ in 0..n_dims {
@@ -380,7 +434,9 @@ impl GgufReader {
             .max(1);
 
         let pos = cursor.position();
-        let data_offset = pos.div_ceil(alignment) * alignment;
+        let data_offset = pos
+            .checked_next_multiple_of(alignment)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF data_offset overflow".into()))?;
 
         Ok(GgufMetadata {
             version,
@@ -393,31 +449,45 @@ impl GgufReader {
     }
 
     fn read_gguf_string(cursor: &mut Cursor<&[u8]>) -> Result<String> {
-        let len = cursor
+        let len_u64 = cursor
             .read_u64::<LittleEndian>()
-            .map_err(|e| HarnessError::ModelLoad(format!("GGUF string len EOF: {}", e)))?
-            as usize;
+            .map_err(|e| HarnessError::ModelLoad(format!("GGUF string len EOF: {}", e)))?;
+        let len = usize::try_from(len_u64)
+            .map_err(|_| HarnessError::ModelLoad("GGUF string len overflows usize".into()))?;
+        if len > MAX_GGUF_STRING_LEN {
+            return Err(HarnessError::ModelLoad("GGUF string exceeds MAX_GGUF_STRING_LEN".into()));
+        }
         let pos = cursor.position() as usize;
         let slice = cursor.get_ref();
-        if pos.saturating_add(len) > slice.len() {
+        let end = pos
+            .checked_add(len)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF string end overflow".into()))?;
+        if end > slice.len() {
             return Err(HarnessError::ModelLoad("GGUF string exceeds buffer".into()));
         }
-        let s = String::from_utf8_lossy(&slice[pos..pos + len]).into_owned();
-        cursor.set_position((pos + len) as u64);
+        let s = String::from_utf8_lossy(&slice[pos..end]).into_owned();
+        cursor.set_position(end as u64);
         Ok(s)
     }
 
     fn skip_gguf_string(cursor: &mut Cursor<&[u8]>) -> Result<()> {
-        let len = cursor
+        let len_u64 = cursor
             .read_u64::<LittleEndian>()
-            .map_err(|e| HarnessError::ModelLoad(format!("GGUF string skip EOF: {}", e)))?
-            as usize;
+            .map_err(|e| HarnessError::ModelLoad(format!("GGUF string skip EOF: {}", e)))?;
+        let len = usize::try_from(len_u64)
+            .map_err(|_| HarnessError::ModelLoad("GGUF string skip len overflows usize".into()))?;
+        if len > MAX_GGUF_STRING_LEN {
+            return Err(HarnessError::ModelLoad("GGUF string skip exceeds MAX_GGUF_STRING_LEN".into()));
+        }
         let pos = cursor.position() as usize;
         let slice = cursor.get_ref();
-        if pos.saturating_add(len) > slice.len() {
+        let end = pos
+            .checked_add(len)
+            .ok_or_else(|| HarnessError::ModelLoad("GGUF string skip end overflow".into()))?;
+        if end > slice.len() {
             return Err(HarnessError::ModelLoad("GGUF string skip exceeds buffer".into()));
         }
-        cursor.set_position((pos + len) as u64);
+        cursor.set_position(end as u64);
         Ok(())
     }
 
@@ -426,7 +496,13 @@ impl GgufReader {
         val_type: u32,
         key: &str,
         extra_kv: &mut HashMap<String, String>,
+        depth: usize,
     ) -> Result<String> {
+        if depth >= MAX_RECURSION_DEPTH {
+            return Err(HarnessError::ModelLoad(
+                "GGUF nested value exceeds MAX_RECURSION_DEPTH".into(),
+            ));
+        }
         match val_type {
             0 => Ok(cursor.read_u8()?.to_string()),
             1 => Ok(cursor.read_i8()?.to_string()),
@@ -440,17 +516,25 @@ impl GgufReader {
             9 => {
                 // GGUF_METADATA_VALUE_TYPE_ARRAY
                 let elem_type = cursor.read_u32::<LittleEndian>()?;
-                let array_len = cursor.read_u64::<LittleEndian>()? as usize;
+                let array_len_u64 = cursor.read_u64::<LittleEndian>()?;
+                let array_len = usize::try_from(array_len_u64)
+                    .map_err(|_| HarnessError::ModelLoad("GGUF array len overflows usize".into()))?;
                 extra_kv.insert(format!("{}.count", key), array_len.to_string());
 
                 // Fast-skip large arrays (such as 152,064 tokenizer entries)
                 if array_len > 32 {
-                    Self::skip_gguf_array(cursor, elem_type, array_len)?;
+                    Self::skip_gguf_array(cursor, elem_type, array_len, depth + 1)?;
                     Ok(format!("<array len={}>", array_len))
                 } else {
                     let mut items = Vec::with_capacity(array_len);
                     for _ in 0..array_len {
-                        items.push(Self::read_gguf_value(cursor, elem_type, key, extra_kv)?);
+                        items.push(Self::read_gguf_value(
+                            cursor,
+                            elem_type,
+                            key,
+                            extra_kv,
+                            depth + 1,
+                        )?);
                     }
                     Ok(format!("[{}]", items.join(", ")))
                 }
@@ -469,7 +553,13 @@ impl GgufReader {
         cursor: &mut Cursor<&[u8]>,
         elem_type: u32,
         array_len: usize,
+        depth: usize,
     ) -> Result<()> {
+        if depth >= MAX_RECURSION_DEPTH {
+            return Err(HarnessError::ModelLoad(
+                "GGUF nested array exceeds MAX_RECURSION_DEPTH".into(),
+            ));
+        }
         let fixed_elem_size: Option<usize> = match elem_type {
             0 | 1 | 7 => Some(1),
             2 | 3 => Some(2),
@@ -479,13 +569,23 @@ impl GgufReader {
         };
 
         if let Some(elem_bytes) = fixed_elem_size {
-            let total_skip = array_len.saturating_mul(elem_bytes);
+            let total_skip = array_len
+                .checked_mul(elem_bytes)
+                .ok_or_else(|| HarnessError::ModelLoad("GGUF array byte skip overflow".into()))?;
             let pos = cursor.position() as usize;
-            if pos.saturating_add(total_skip) > cursor.get_ref().len() {
+            let end = pos
+                .checked_add(total_skip)
+                .ok_or_else(|| HarnessError::ModelLoad("GGUF array end offset overflow".into()))?;
+            if end > cursor.get_ref().len() {
                 return Err(HarnessError::ModelLoad("GGUF array skip exceeds buffer".into()));
             }
-            cursor.set_position((pos + total_skip) as u64);
+            cursor.set_position(end as u64);
             return Ok(());
+        }
+
+        let remaining = cursor.get_ref().len().saturating_sub(cursor.position() as usize);
+        if array_len > remaining {
+            return Err(HarnessError::ModelLoad("GGUF array exceeds remaining buffer".into()));
         }
 
         for _ in 0..array_len {
@@ -493,14 +593,54 @@ impl GgufReader {
                 Self::skip_gguf_string(cursor)?;
             } else if elem_type == 9 {
                 let nested_type = cursor.read_u32::<LittleEndian>()?;
-                let nested_len = cursor.read_u64::<LittleEndian>()? as usize;
-                Self::skip_gguf_array(cursor, nested_type, nested_len)?;
+                let nested_len_u64 = cursor.read_u64::<LittleEndian>()?;
+                let nested_len = usize::try_from(nested_len_u64).map_err(|_| {
+                    HarnessError::ModelLoad("GGUF nested array len overflows usize".into())
+                })?;
+                Self::skip_gguf_array(cursor, nested_type, nested_len, depth + 1)?;
             } else {
-                let mut dummy = [0u8; 1];
-                cursor.read_exact(&mut dummy)?;
+                return Err(HarnessError::ModelLoad(format!(
+                    "Unsupported GGUF array element type {}",
+                    elem_type
+                )));
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_excessive_tensor_dims_and_nested_arrays() {
+        // Craft GGUF with 0 KVs, 1 tensor with n_dims = u32::MAX
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&GGUF_MAGIC.to_le_bytes());
+        buf.extend_from_slice(&3u32.to_le_bytes()); // version
+        buf.extend_from_slice(&1u64.to_le_bytes()); // tensor_count
+        buf.extend_from_slice(&0u64.to_le_bytes()); // kv_count
+        buf.extend_from_slice(&1u64.to_le_bytes()); // name len = 1
+        buf.extend_from_slice(b"w");
+        buf.extend_from_slice(&u32::MAX.to_le_bytes()); // n_dims
+        assert!(GgufReader::parse_header(&buf).is_err());
+
+        // Craft GGUF with deeply nested array (> MAX_RECURSION_DEPTH)
+        let mut deep = Vec::new();
+        deep.extend_from_slice(&GGUF_MAGIC.to_le_bytes());
+        deep.extend_from_slice(&3u32.to_le_bytes());
+        deep.extend_from_slice(&0u64.to_le_bytes()); // tensor_count
+        deep.extend_from_slice(&1u64.to_le_bytes()); // kv_count
+        deep.extend_from_slice(&1u64.to_le_bytes()); // key len
+        deep.extend_from_slice(b"k");
+        for _ in 0..=MAX_RECURSION_DEPTH {
+            deep.extend_from_slice(&9u32.to_le_bytes()); // ARRAY type
+            deep.extend_from_slice(&9u32.to_le_bytes()); // elem_type = ARRAY
+            deep.extend_from_slice(&1u64.to_le_bytes()); // len = 1
+        }
+        deep.extend_from_slice(&4u32.to_le_bytes()); // final scalar u32
+        assert!(GgufReader::parse_header(&deep).is_err());
     }
 }
 

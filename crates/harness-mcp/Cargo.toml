@@ -1,6 +1,6 @@
 [package]
 name = "harness-mcp"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Model Context Protocol (MCP) Server for HARNESS Autonomous Pure-Rust LLM Inference Orchestration"
 

@@ -271,11 +271,16 @@ impl BackendProxy {
         // No *total* request timeout: a streamed generation (after a multi-minute prefill) can
         // legitimately run for many minutes. Bound connect and inter-byte silence instead; the
         // silence bound must exceed the longest prefill (llama-server sends nothing meanwhile).
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(config.timeout_secs.max(1800)))
-            .build()
-            .unwrap_or_default();
+            .read_timeout(Duration::from_secs(config.timeout_secs.max(1800)));
+        if config.base_url.contains("127.0.0.1")
+            || config.base_url.contains("localhost")
+            || config.base_url.contains("[::1]")
+        {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build().unwrap_or_default();
 
         Self { config, client }
     }
@@ -681,12 +686,19 @@ impl BackendProxy {
 
                 // Ollama streams newline-delimited JSON
                 use futures_util::StreamExt;
+                const MAX_STREAM_LINE_BYTES: usize = 8 * 1024 * 1024;
                 let mut stream = resp.bytes_stream();
                 let mut byte_buffer = Vec::new();
 
                 while let Some(chunk_result) = stream.next().await {
                     match chunk_result {
                         Ok(bytes) => {
+                            if byte_buffer.len().saturating_add(bytes.len()) > MAX_STREAM_LINE_BYTES {
+                                let _ = tx.send(Err(BackendError::ParseError(
+                                    "Stream line buffer exceeded 8 MiB limit".into(),
+                                ))).await;
+                                return;
+                            }
                             byte_buffer.extend_from_slice(&bytes);
                             // Process complete JSON lines
                             while let Some(newline_pos) = byte_buffer.iter().position(|&b| b == b'\n') {
@@ -759,19 +771,26 @@ impl BackendProxy {
                 }
 
                 use futures_util::StreamExt;
+                const MAX_STREAM_LINE_BYTES: usize = 8 * 1024 * 1024;
                 let mut stream = resp.bytes_stream();
                 let mut byte_buffer = Vec::new();
 
                 while let Some(chunk_result) = stream.next().await {
                     match chunk_result {
                         Ok(bytes) => {
+                            if byte_buffer.len().saturating_add(bytes.len()) > MAX_STREAM_LINE_BYTES {
+                                let _ = tx.send(Err(BackendError::ParseError(
+                                    "SSE line buffer exceeded 8 MiB limit".into(),
+                                ))).await;
+                                return;
+                            }
                             byte_buffer.extend_from_slice(&bytes);
                             while let Some(newline_pos) = byte_buffer.iter().position(|&b| b == b'\n') {
                                 let line_bytes: Vec<u8> = byte_buffer.drain(..=newline_pos).collect();
                                 let line = String::from_utf8_lossy(&line_bytes).trim().to_string();
 
-                                if !line.starts_with("data: ") { continue; }
-                                let json_str = &line[6..];
+                                let Some(rest) = line.strip_prefix("data:") else { continue };
+                                let json_str = rest.trim_start();
                                 if json_str == "[DONE]" {
                                     let _ = tx.send(Ok(StreamChunk {
                                         content: String::new(),
