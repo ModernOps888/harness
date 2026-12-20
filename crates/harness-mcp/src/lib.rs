@@ -3,7 +3,9 @@ use harness_core::{Device, DeviceManager};
 use harness_rag::HippocampalConsolidator;
 use harness_safety::{AgentCircuitBreaker, EntropyDetector, ObservationCompactor};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub struct McpServer {
@@ -393,11 +395,26 @@ impl McpServer {
                     Err(e) => return Ok(format!("HTTP client error: {}", e)),
                 };
 
-                // 1. Try local HARNESS API server on port 8080 or dedicated 32B Coder llama-server on port 8089
-                for url in [
-                    "http://127.0.0.1:8080/v1/chat/completions",
-                    "http://127.0.0.1:8089/v1/chat/completions",
-                ] {
+                // 1. Try HARNESS_ENDPOINT (if set), default HARNESS proxy (:8090), legacy port (:8080), or llama-server (:8089)
+                let mut endpoints: Vec<String> = Vec::new();
+                if let Ok(custom) = std::env::var("HARNESS_ENDPOINT") {
+                    let trimmed = custom.trim().trim_end_matches('/');
+                    if !trimmed.is_empty() {
+                        let full = if trimmed.ends_with("/v1/chat/completions") {
+                            trimmed.to_string()
+                        } else if trimmed.ends_with("/v1") {
+                            format!("{}/chat/completions", trimmed)
+                        } else {
+                            format!("{}/v1/chat/completions", trimmed)
+                        };
+                        endpoints.push(full);
+                    }
+                }
+                endpoints.push("http://127.0.0.1:8090/v1/chat/completions".to_string());
+                endpoints.push("http://127.0.0.1:8080/v1/chat/completions".to_string());
+                endpoints.push("http://127.0.0.1:8089/v1/chat/completions".to_string());
+
+                for url in &endpoints {
                     let payload = json!({
                         "model": model,
                         "messages": [{"role": "user", "content": prompt}],
@@ -435,7 +452,7 @@ impl McpServer {
                 }
 
                 Ok(format!(
-                    "HARNESS MCP Inference Notice: Neither HARNESS server (http://localhost:8080), 32B Coder Server (http://127.0.0.1:8089), nor Ollama (http://localhost:11434) is currently responding.\nQuery: \"{}\"\nTarget Model: {}\nTo enable live inference, run `./launch_qwen32b_coder.ps1` or `cargo run -p harness-cli -- serve --port 8080`.",
+                    "HARNESS MCP Inference Notice: Neither HARNESS proxy (http://127.0.0.1:8090 or :8080), 32B Coder Server (http://127.0.0.1:8089), nor Ollama (http://127.0.0.1:11434) is currently responding.\nQuery: \"{}\"\nTarget Model: {}\nTo enable live inference, run `./launch_qwen32b_coder.ps1` or `cargo run -p harness-cli -- serve --port 8090`.",
                     prompt, model
                 ))
             }
@@ -653,13 +670,18 @@ impl McpServer {
                 if path_str.is_empty() {
                     return Ok("Error: File path cannot be empty".into());
                 }
-                let p = std::path::Path::new(path_str);
-                if let Some(parent) = p.parent() {
+                let resolved = match resolve_workspace_path(path_str, true) {
+                    Ok(p) => p,
+                    Err(e) => return Ok(format!("Error: {}", e)),
+                };
+                if let Some(parent) = resolved.parent() {
                     if !parent.as_os_str().is_empty() {
-                        let _ = std::fs::create_dir_all(parent);
+                        if let Err(e) = std::fs::create_dir_all(parent) {
+                            return Ok(format!("Failed to create parent directory for {}: {}", path_str, e));
+                        }
                     }
                 }
-                match std::fs::write(p, content) {
+                match std::fs::write(&resolved, content) {
                     Ok(_) => Ok(format!("File created successfully: {} ({} bytes written)", path_str, content.len())),
                     Err(e) => Ok(format!("Failed to create file {}: {}", path_str, e)),
                 }
@@ -669,10 +691,14 @@ impl McpServer {
                 if path_str.is_empty() {
                     return Ok("Error: File path cannot be empty".into());
                 }
+                let resolved = match resolve_workspace_path(path_str, false) {
+                    Ok(p) => p,
+                    Err(e) => return Ok(format!("Error: {}", e)),
+                };
                 let start_line = args.get("start_line").and_then(|s| s.as_u64()).map(|s| s as usize);
                 let end_line = args.get("end_line").and_then(|e| e.as_u64()).map(|e| e as usize);
 
-                match std::fs::read_to_string(path_str) {
+                match std::fs::read_to_string(&resolved) {
                     Ok(c) => {
                         let lines: Vec<&str> = c.lines().collect();
                         let total_lines = lines.len();
@@ -700,7 +726,11 @@ impl McpServer {
             }
             "harness_list_directory" => {
                 let path_str = args.get("path").and_then(|p| p.as_str()).unwrap_or(".");
-                match std::fs::read_dir(path_str) {
+                let resolved = match resolve_workspace_path(path_str, false) {
+                    Ok(p) => p,
+                    Err(e) => return Ok(format!("Error: {}", e)),
+                };
+                match std::fs::read_dir(&resolved) {
                     Ok(entries) => {
                         let mut items = Vec::new();
                         for entry in entries.flatten() {
@@ -912,9 +942,147 @@ pub fn is_valid_cargo_package(pkg: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+fn strip_windows_verbatim_prefix(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{}", rest));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    p.to_path_buf()
+}
+
+/// Resolve the active workspace root directory for MCP filesystem tools.
+/// Uses `HARNESS_WORKSPACE_ROOT` when set and non-empty, otherwise `std::env::current_dir()`.
+pub fn workspace_root() -> Result<PathBuf, String> {
+    let raw = match std::env::var("HARNESS_WORKSPACE_ROOT") {
+        Ok(val) if !val.trim().is_empty() => PathBuf::from(val.trim()),
+        _ => std::env::current_dir()
+            .map_err(|e| format!("Failed to determine current working directory: {}", e))?,
+    };
+    std::fs::canonicalize(&raw)
+        .map_err(|e| format!("Failed to resolve workspace root '{}': {}", raw.display(), e))
+}
+
+/// Resolve `user_path` strictly inside `root`, rejecting `..` escapes, symlinks resolving
+/// outside `root`, dangling symlinks, and absolute paths outside `root`.
+/// When `allow_missing_leaf` is true (e.g. `harness_create_file`), the deepest existing ancestor
+/// is canonicalized and verified to lie within `root` before appending missing normal segments.
+pub fn resolve_workspace_path_in(
+    root: &Path,
+    user_path: &str,
+    allow_missing_leaf: bool,
+) -> Result<PathBuf, String> {
+    let trimmed = user_path.trim();
+    if trimmed.is_empty() {
+        return Err("File path cannot be empty".to_string());
+    }
+    if trimmed.contains('\0') {
+        return Err("Access denied: path contains NUL byte".to_string());
+    }
+
+    let canon_root = std::fs::canonicalize(root)
+        .map_err(|e| format!("Failed to resolve workspace root: {}", e))?;
+    let base_root = strip_windows_verbatim_prefix(&canon_root);
+
+    let req = Path::new(trimmed);
+    let candidate = if req.is_absolute() || req.has_root() {
+        req.to_path_buf()
+    } else {
+        base_root.join(req)
+    };
+
+    if !allow_missing_leaf {
+        let canon = std::fs::canonicalize(&candidate)
+            .map_err(|e| format!("Failed to resolve path '{}': {}", user_path, e))?;
+        if !canon.starts_with(&canon_root) {
+            return Err(format!(
+                "Access denied: path '{}' resolves outside workspace root",
+                user_path
+            ));
+        }
+        return Ok(canon);
+    }
+
+    let mut cur = candidate;
+    let mut tail: Vec<OsString> = Vec::new();
+    loop {
+        if let Ok(canon_ancestor) = std::fs::canonicalize(&cur) {
+            if !canon_ancestor.starts_with(&canon_root) {
+                return Err(format!(
+                    "Access denied: path '{}' resolves outside workspace root",
+                    user_path
+                ));
+            }
+            let mut resolved = canon_ancestor;
+            for seg in tail.into_iter().rev() {
+                resolved.push(seg);
+            }
+            if !resolved.starts_with(&canon_root) {
+                return Err(format!(
+                    "Access denied: path '{}' resolves outside workspace root",
+                    user_path
+                ));
+            }
+            return Ok(resolved);
+        }
+
+        if std::fs::symlink_metadata(&cur)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(format!(
+                "Access denied: refusing to follow dangling symlink '{}'",
+                user_path
+            ));
+        }
+
+        match cur.components().next_back() {
+            Some(Component::Normal(seg)) => {
+                tail.push(seg.to_os_string());
+                if !cur.pop() {
+                    return Err(format!(
+                        "Access denied: path '{}' is outside workspace root",
+                        user_path
+                    ));
+                }
+            }
+            Some(Component::CurDir) => {
+                if !cur.pop() {
+                    return Err(format!(
+                        "Access denied: path '{}' is outside workspace root",
+                        user_path
+                    ));
+                }
+            }
+            Some(Component::ParentDir) => {
+                return Err(format!(
+                    "Access denied: path traversal '..' is not allowed for '{}'",
+                    user_path
+                ));
+            }
+            Some(Component::RootDir) | Some(Component::Prefix(_)) | None => {
+                return Err(format!(
+                    "Access denied: path '{}' is outside workspace root",
+                    user_path
+                ));
+            }
+        }
+    }
+}
+
+pub fn resolve_workspace_path(user_path: &str, allow_missing_leaf: bool) -> Result<PathBuf, String> {
+    let root = workspace_root()?;
+    resolve_workspace_path_in(&root, user_path, allow_missing_leaf)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_valid_cargo_package;
+    use super::{is_valid_cargo_package, resolve_workspace_path_in};
 
     #[test]
     fn cargo_package_validation_enforces_allowlist() {
@@ -924,5 +1092,63 @@ mod tests {
         assert!(!is_valid_cargo_package("--manifest-path=/etc/passwd"));
         assert!(!is_valid_cargo_package("foo;rm -rf /"));
         assert!(!is_valid_cargo_package("foo bar"));
+    }
+
+    #[test]
+    fn workspace_jail_allows_valid_paths_and_rejects_escapes() {
+        let base = std::env::temp_dir().join(format!("harness_mcp_jail_test_{}", std::process::id()));
+        let ws = base.join("workspace");
+        let outside = base.join("outside");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(ws.join("sub")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(ws.join("sub").join("inside.txt"), "ok").unwrap();
+        std::fs::write(outside.join("secret.txt"), "secret").unwrap();
+
+        let canon_ws = std::fs::canonicalize(&ws).unwrap();
+
+        // Valid reads and directory listings inside workspace
+        let ok_read = resolve_workspace_path_in(&ws, "sub/inside.txt", false).unwrap();
+        assert!(ok_read.starts_with(&canon_ws));
+        let ok_dir = resolve_workspace_path_in(&ws, ".", false).unwrap();
+        assert_eq!(ok_dir, canon_ws);
+
+        // Valid nested file creation inside workspace (non-existent parent dirs)
+        let ok_create = resolve_workspace_path_in(&ws, "new_dir/nested/file.txt", true).unwrap();
+        assert!(ok_create.starts_with(&canon_ws));
+        assert!(ok_create.ends_with("file.txt"));
+
+        // Valid relative path with `..` that stays within workspace
+        let ok_stay_inside = resolve_workspace_path_in(&ws, "sub/../created.txt", true).unwrap();
+        assert!(ok_stay_inside.starts_with(&canon_ws));
+
+        // Reject relative `..` escape for read and create
+        assert!(resolve_workspace_path_in(&ws, "../outside/secret.txt", false).is_err());
+        assert!(resolve_workspace_path_in(&ws, "../outside/pwn.txt", true).is_err());
+        assert!(resolve_workspace_path_in(&ws, "sub/../../outside/pwn.txt", true).is_err());
+        assert!(resolve_workspace_path_in(&ws, "nonexistent/../../outside/pwn.txt", true).is_err());
+
+        // Reject absolute path outside workspace for read, list, and create
+        let outside_file = outside.join("secret.txt");
+        let outside_new = outside.join("new_pwn.txt");
+        assert!(resolve_workspace_path_in(&ws, outside_file.to_str().unwrap(), false).is_err());
+        assert!(resolve_workspace_path_in(&ws, outside.to_str().unwrap(), false).is_err());
+        assert!(resolve_workspace_path_in(&ws, outside_new.to_str().unwrap(), true).is_err());
+
+        // Reject rooted unix-style path outside workspace
+        assert!(resolve_workspace_path_in(&ws, "/etc/passwd", false).is_err());
+        assert!(resolve_workspace_path_in(&ws, "/etc/evil_harness_test", true).is_err());
+
+        // Reject NUL byte
+        assert!(resolve_workspace_path_in(&ws, "sub/inside.txt\0.rs", false).is_err());
+
+        // Reject sibling prefix confusion (e.g. `workspace_evil` vs `workspace`)
+        let sibling = base.join("workspace_evil");
+        std::fs::create_dir_all(&sibling).unwrap();
+        std::fs::write(sibling.join("trap.txt"), "trap").unwrap();
+        assert!(resolve_workspace_path_in(&ws, sibling.join("trap.txt").to_str().unwrap(), false).is_err());
+        assert!(resolve_workspace_path_in(&ws, sibling.join("new.txt").to_str().unwrap(), true).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

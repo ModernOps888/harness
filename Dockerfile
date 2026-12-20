@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     clang \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.loc[k] ./
 COPY crates/ ./crates/
 COPY tests/ ./tests/
 

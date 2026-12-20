@@ -2,6 +2,7 @@
 name = "harness-core"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "Core tensor, device, dtype, and configuration types for HARNESS LLM engine"
 
 [dependencies]

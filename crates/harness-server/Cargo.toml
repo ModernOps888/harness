@@ -2,6 +2,7 @@
 name = "harness-server"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "High-performance OpenAI-compatible HTTP/SSE API server for HARNESS"
 
 [dependencies]

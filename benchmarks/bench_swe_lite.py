@@ -7,7 +7,7 @@ The agent only sees the issue + visible tests. It edits files with native OpenAI
 (list_dir / read_file / write_file / replace_in_file / run_tests). Scoring happens AFTER the loop:
 the hidden test file is copied in and pytest must pass on visible + hidden tests.
 """
-import argparse, json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "swe_lite"))

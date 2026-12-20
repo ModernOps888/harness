@@ -2,6 +2,7 @@
 name = "harness-loader"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "Zero-copy memory mapped model weights loader (SafeTensors, GGUF) for HARNESS"
 
 [dependencies]

@@ -2,6 +2,7 @@
 name = "harness-quant"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "In-Situ Quantization (ISQ), Q4_K_M, FP8, and NF4 engines for HARNESS"
 
 [dependencies]

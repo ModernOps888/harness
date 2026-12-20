@@ -5,11 +5,13 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures_util::{Stream, StreamExt};
+use harness_attention::{PagedAttentionManager, RadixPrefixCache};
 use harness_core::{Device, Tensor};
 use harness_pipeline::{CodeQualityEngine, Language};
 use harness_safety::{EntropyDetector, LateralInhibitionFilter};
 use serde_json::{json, Value};
 use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
@@ -109,8 +111,34 @@ pub fn apply_code_verification(text: &str, constrained_mode: Option<&str>) -> St
     text.to_string()
 }
 
-/// Record KV block allocation and prefix cache entry for an active request
-fn record_kv_telemetry(state: &AppState, req_uuid: Uuid, prefix_source: &str, total_tokens: usize) {
+/// RAII guard that frees allocated PagedAttention KV blocks when a request finishes or aborts.
+struct PagedRequestGuard {
+    paged_attn: Arc<Mutex<PagedAttentionManager>>,
+    req_uuid: Uuid,
+}
+
+impl Drop for PagedRequestGuard {
+    fn drop(&mut self) {
+        if let Ok(mut paged) = self.paged_attn.lock() {
+            paged.free_request(&self.req_uuid);
+        }
+    }
+}
+
+/// Record KV block allocation and prefix cache entry for an active request.
+/// Returns a guard that automatically releases the request's PagedAttention blocks on drop.
+fn record_kv_telemetry(
+    state: &AppState,
+    req_uuid: Uuid,
+    prefix_source: &str,
+    total_tokens: usize,
+) -> PagedRequestGuard {
+    const MAX_PREFIX_CACHE_TOKENS: usize = 65_536;
+    let guard = PagedRequestGuard {
+        paged_attn: state.paged_attn.clone(),
+        req_uuid,
+    };
+
     let prefix_tokens: Vec<u32> = prefix_source.bytes().take(128).map(|b| b as u32).collect();
 
     let blocks_needed = total_tokens.div_ceil(16).clamp(1, 32);
@@ -119,7 +147,7 @@ fn record_kv_telemetry(state: &AppState, req_uuid: Uuid, prefix_source: &str, to
     if let Ok(mut paged) = state.paged_attn.lock() {
         // Keep pool healthy by skipping when low on blocks
         if paged.free_block_count() < blocks_needed {
-            return;
+            return guard;
         }
         for _ in 0..blocks_needed {
             if let Ok(bid) = paged.allocate_block(req_uuid) {
@@ -131,12 +159,17 @@ fn record_kv_telemetry(state: &AppState, req_uuid: Uuid, prefix_source: &str, to
 
     if !prefix_tokens.is_empty() && !allocated_blocks.is_empty() {
         if let Ok(mut cache) = state.prefix_cache.lock() {
+            if cache.total_cached_tokens() > MAX_PREFIX_CACHE_TOKENS {
+                *cache = RadixPrefixCache::new();
+            }
             let (matched, _) = cache.match_prefix(&prefix_tokens);
             if matched < prefix_tokens.len() {
                 cache.insert(&prefix_tokens, &allocated_blocks);
             }
         }
     }
+
+    guard
 }
 
 /// Plain text of a message `content` value, which per the OpenAI spec may be a string,
@@ -357,7 +390,7 @@ pub async fn chat_completions(
                 .join("\n")
         })
         .unwrap_or_default();
-    record_kv_telemetry(&state, req_uuid, &prompt_text, (prompt_text.split_whitespace().count() as f64 * 1.3) as usize + 16);
+    let kv_guard = record_kv_telemetry(&state, req_uuid, &prompt_text, (prompt_text.split_whitespace().count() as f64 * 1.3) as usize + 16);
 
     let base_url = state.backend.config.base_url.clone();
     let backend = state.backend.clone();
@@ -393,7 +426,7 @@ pub async fn chat_completions(
             Some(r) => UpstreamSource::Ready(r),
             None => UpstreamSource::Pending(pending),
         };
-        let stream = stream_passthrough(source, flags, state);
+        let stream = stream_passthrough(source, flags, state, kv_guard);
         return Sse::new(stream)
             .keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
             .into_response();
@@ -474,10 +507,12 @@ fn stream_passthrough(
     source: UpstreamSource,
     flags: HarnessFlags,
     state: AppState,
+    kv_guard: PagedRequestGuard,
 ) -> impl Stream<Item = std::result::Result<Event, Infallible>> {
     let (sse_tx, sse_rx) = tokio::sync::mpsc::channel::<std::result::Result<Event, Infallible>>(256);
 
     tokio::spawn(async move {
+        let _kv_guard = kv_guard;
         let upstream = match source {
             UpstreamSource::Ready(r) => r,
             UpstreamSource::Pending(mut handle) => {
@@ -713,5 +748,23 @@ mod tests {
         assert!(body["messages"][1]["content"].is_null());
         assert_eq!(body["tools"][0]["function"]["parameters"]["properties"], json!({}));
         assert_eq!(body["tools"][1]["function"]["parameters"]["properties"]["cfg"]["properties"], json!({}));
+    }
+
+    #[test]
+    fn record_kv_telemetry_frees_paged_blocks_on_completion() {
+        let state = AppState::new();
+        let total = state.paged_attn.lock().unwrap().total_block_count();
+        assert_eq!(state.paged_attn.lock().unwrap().free_block_count(), total);
+
+        for i in 0..1500 {
+            let req_uuid = Uuid::new_v4();
+            let prompt = format!("request payload number {}", i);
+            let guard = record_kv_telemetry(&state, req_uuid, &prompt, 512);
+            // Blocks are held while the request is active
+            assert!(state.paged_attn.lock().unwrap().free_block_count() < total);
+            drop(guard);
+            // Blocks are returned immediately on request completion/abort
+            assert_eq!(state.paged_attn.lock().unwrap().free_block_count(), total);
+        }
     }
 }

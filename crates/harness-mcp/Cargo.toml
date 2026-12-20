@@ -2,6 +2,7 @@
 name = "harness-mcp"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "Model Context Protocol (MCP) Server for HARNESS Autonomous Pure-Rust LLM Inference Orchestration"
 
 [dependencies]

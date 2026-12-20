@@ -8,7 +8,7 @@ VS Code native agent mode sends 10k+ token prompts (36 tool schemas + instructio
   * decode speed on a short prompt (reference).
 Every number is taken verbatim from the llama-server `timings` JSON. Output: runs/agent_ctx/<name>.json
 """
-import json, os, subprocess, sys, time, urllib.request, glob
+import json, os, re, subprocess, sys, time, urllib.request, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)

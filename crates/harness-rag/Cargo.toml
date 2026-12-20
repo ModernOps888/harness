@@ -2,6 +2,7 @@
 name = "harness-rag"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "RAG retrieval, semantic chunking, and SIMD vector store for HARNESS"
 
 [dependencies]

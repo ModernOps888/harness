@@ -1,4 +1,4 @@
-# HARNESS Elite 30B-32B Coder Bare-Metal Hardware-Accelerated Server
+﻿# HARNESS Elite 30B-32B Coder Bare-Metal Hardware-Accelerated Server
 # Hardware: NVIDIA RTX 5060 8,151 MiB GDDR7 (448 GB/s) + Intel Core i5-10400F + 32 GB DDR4-2133
 # Verified Modes:
 #   -Mode Agent    (Default): Qwen3-Coder-30B-A3B 32k ctx (-c 32768 --n-cpu-moe 37 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024 --jinja) -> 446.9 tok/s prefill, 19.88-21.40 tok/s decode
@@ -15,6 +15,8 @@ param(
     [int]$Threads = 6,
     [int]$Ctx = 0,          # 0 = mode default (Agent: 32768, others: 2048)
     [int]$NCpuMoe = 0,      # 0 = mode default (Agent: 37 at 32k ctx)
+    [string]$ModelPath = "", # Optional explicit GGUF model path (overrides Ollama blob auto-discovery)
+    [string]$DraftModelPath = "", # Optional explicit draft GGUF model path for Dense32B/Dense14B
     [switch]$Background
 )
 
@@ -26,6 +28,12 @@ $LOCAL_APP_DATA = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { "$USER_HOM
 $OLLAMA_LIB = if ($env:OLLAMA_LIB) { $env:OLLAMA_LIB } else { "$LOCAL_APP_DATA\Programs\Ollama\lib\ollama" }
 $CUDA_DIR = "$OLLAMA_LIB\cuda_v13"
 $LLAMA_SERVER = "$OLLAMA_LIB\llama-server.exe"
+if (-not (Test-Path $LLAMA_SERVER)) {
+    $pathServer = Get-Command llama-server -ErrorAction SilentlyContinue
+    if ($pathServer) {
+        $LLAMA_SERVER = $pathServer.Source
+    }
+}
 
 $OLLAMA_MODELS = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { "$USER_HOME\.ollama\models" }
 $BLOBS = "$OLLAMA_MODELS\blobs"
@@ -64,7 +72,8 @@ $commonArgs = @(
 )
 
 if ($Mode -eq "Agent") {
-    if (-not (Test-Path $BLOB_MOE_30B)) { Write-Error "Qwen3-Coder-30B-A3B blob not found at: $BLOB_MOE_30B" }
+    $activeModel = if ($ModelPath) { $ModelPath } else { $BLOB_MOE_30B }
+    if (-not (Test-Path $activeModel)) { Write-Error "Qwen3-Coder-30B-A3B model not found at: $activeModel (pass -ModelPath <path-to-gguf> to override)" }
     if ($NCpuMoe -le 0) { $NCpuMoe = 37 }
     Write-Host "========================================================================" -ForegroundColor Cyan
     Write-Host " HARNESS agent engine: Qwen3-Coder-30B-A3B (llama-server, hybrid MoE)" -ForegroundColor Cyan
@@ -75,7 +84,7 @@ if ($Mode -eq "Agent") {
     # NOTE: no --no-op-offload (prefill runs on the GPU) and NEVER -ctv q4_0 with -ctk q8_0
     # (mixed K/V quantization measured 3-4x slower prefill and collapsed decode at depth).
     $serverArgs = @(
-        "--model", $BLOB_MOE_30B,
+        "--model", $activeModel,
         "-ngl", "99", "--n-cpu-moe", "$NCpuMoe",
         "--alias", "qwen3-coder-30b-a3b",
         "--load-mode", "none", "-np", "1",
@@ -87,28 +96,31 @@ if ($Mode -eq "Agent") {
         "--prio", "2", "--prio-batch", "3", "--poll", "100"
     )
 } elseif ($Mode -eq "MoE30B") {
-    if (-not (Test-Path $BLOB_MOE_30B)) { Write-Error "Qwen3-Coder-30B-A3B blob not found at: $BLOB_MOE_30B" }
+    $activeModel = if ($ModelPath) { $ModelPath } else { $BLOB_MOE_30B }
+    if (-not (Test-Path $activeModel)) { Write-Error "Qwen3-Coder-30B-A3B model not found at: $activeModel (pass -ModelPath <path-to-gguf> to override)" }
     Write-Host "========================================================================" -ForegroundColor Cyan
     Write-Host " ⚡ HARNESS Bare-Metal Engine: Qwen3-Coder-30B-A3B Sparse MoE (30.5B)" -ForegroundColor Cyan
     Write-Host " Offload: 100% Attention/Router/KV + 16 Full MoE Layers in 8GB GDDR7" -ForegroundColor Cyan
     Write-Host " Verified Speed: 16.37 tok/s pooled | 16.53 tok/s peak | 78.0 tok/s prefill" -ForegroundColor Green
     Write-Host " Endpoint: http://127.0.0.1:$Port/v1/chat/completions" -ForegroundColor Yellow
     Write-Host "========================================================================" -ForegroundColor Cyan
-    $serverArgs = @("--model", $BLOB_MOE_30B, "-ngl", "99", "--n-cpu-moe", "32", "--alias", "qwen3-coder-30b-a3b") + $commonArgs
+    $serverArgs = @("--model", $activeModel, "-ngl", "99", "--n-cpu-moe", "32", "--alias", "qwen3-coder-30b-a3b") + $commonArgs
 } elseif ($Mode -eq "Dense32B") {
-    if (-not (Test-Path $BLOB_DENSE_32B)) { Write-Error "Qwen2.5-Coder-32B blob not found at: $BLOB_DENSE_32B" }
-    if (-not (Test-Path $BLOB_DRAFT_0_5B)) { Write-Error "Qwen2.5-Coder-0.5B drafter blob not found at: $BLOB_DRAFT_0_5B" }
+    $activeModel = if ($ModelPath) { $ModelPath } else { $BLOB_DENSE_32B }
+    $activeDraft = if ($DraftModelPath) { $DraftModelPath } else { $BLOB_DRAFT_0_5B }
+    if (-not (Test-Path $activeModel)) { Write-Error "Qwen2.5-Coder-32B model not found at: $activeModel (pass -ModelPath <path-to-gguf> to override)" }
+    if (-not (Test-Path $activeDraft)) { Write-Error "Qwen2.5-Coder-0.5B drafter model not found at: $activeDraft (pass -DraftModelPath <path-to-gguf> to override)" }
     Write-Host "========================================================================" -ForegroundColor Cyan
     Write-Host " ⚡ HARNESS Bare-Metal Engine: Qwen2.5-Coder-32B Dense + 0.5B Drafter" -ForegroundColor Cyan
     Write-Host " Offload: 20 Dense 32B Layers + 100% 0.5B Drafter in 8GB GDDR7" -ForegroundColor Cyan
-    Write-Host " Verified Speed: 3.90 tok/s pooled | 4.80 tok/s peak (96.2% draft acc)" -ForegroundColor Green
+    Write-Host " Verified Speed: 3.90 tok/s pooled | 4.80 tok/s peak (85.4% pooled / 96.2% Rust draft acc)" -ForegroundColor Green
     Write-Host " Endpoint: http://127.0.0.1:$Port/v1/chat/completions" -ForegroundColor Yellow
     Write-Host "========================================================================" -ForegroundColor Cyan
     $serverArgs = @(
-        "--model", $BLOB_DENSE_32B,
+        "--model", $activeModel,
         "--alias", "qwen2.5-coder-32b",
         "-ngl", "20",
-        "--model-draft", $BLOB_DRAFT_0_5B,
+        "--model-draft", $activeDraft,
         "-ngld", "99",
         "-ctkd", "q8_0",
         "-ctvd", "q4_0",
@@ -118,19 +130,21 @@ if ($Mode -eq "Agent") {
         "--spec-type", "draft-simple"
     ) + $commonArgs
 } else {
-    if (-not (Test-Path $BLOB_DENSE_14B)) { Write-Error "Qwen2.5-Coder-14B blob not found at: $BLOB_DENSE_14B" }
-    if (-not (Test-Path $BLOB_DRAFT_0_5B)) { Write-Error "Qwen2.5-Coder-0.5B drafter blob not found at: $BLOB_DRAFT_0_5B" }
+    $activeModel = if ($ModelPath) { $ModelPath } else { $BLOB_DENSE_14B }
+    $activeDraft = if ($DraftModelPath) { $DraftModelPath } else { $BLOB_DRAFT_0_5B }
+    if (-not (Test-Path $activeModel)) { Write-Error "Qwen2.5-Coder-14B model not found at: $activeModel (pass -ModelPath <path-to-gguf> to override)" }
+    if (-not (Test-Path $activeDraft)) { Write-Error "Qwen2.5-Coder-0.5B drafter model not found at: $activeDraft (pass -DraftModelPath <path-to-gguf> to override)" }
     Write-Host "========================================================================" -ForegroundColor Cyan
     Write-Host " ⚡ HARNESS Bare-Metal Engine: Qwen2.5-Coder-14B-Q4_K_S + 0.5B Drafter" -ForegroundColor Cyan
     Write-Host " Offload: 38/49 Layers + 100% 0.5B Drafter in 8GB GDDR7" -ForegroundColor Cyan
-    Write-Host " Verified Speed: 15.89 tok/s pooled | 19.17 tok/s peak (98.7% draft acc)" -ForegroundColor Green
+    Write-Host " Verified Speed: 15.89 tok/s pooled | 19.17 tok/s peak (88.8% pooled / 98.7% Rust draft acc)" -ForegroundColor Green
     Write-Host " Endpoint: http://127.0.0.1:$Port/v1/chat/completions" -ForegroundColor Yellow
     Write-Host "========================================================================" -ForegroundColor Cyan
     $serverArgs = @(
-        "--model", $BLOB_DENSE_14B,
+        "--model", $activeModel,
         "--alias", "qwen2.5-coder-14b",
         "-ngl", "38",
-        "--model-draft", $BLOB_DRAFT_0_5B,
+        "--model-draft", $activeDraft,
         "-ngld", "99",
         "-ctkd", "q8_0",
         "-ctvd", "q4_0",

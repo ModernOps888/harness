@@ -2,10 +2,10 @@
 
 Every configuration below was executed on bare metal (**NVIDIA GeForce RTX 5060 8,151 MiB GDDR7 @ 448 GB/s + Intel Core i5-10400F 6C/12T + 32 GB DDR4-2133 dual-channel, PCIe Gen 3 x8**) by [`benchmarks/bench_elite_coder.py`](../../bench_elite_coder.py) under greedy decoding (`temperature = 0.0, top_k = 1, seed = 1`).
 
-Unlike synthetic text-only benchmarks, every generated response was automatically compiled and executed against three strict software engineering gates:
+Unlike synthetic text-only benchmarks, every generated response was checked against three verification gates:
 1. **`python_dp_and_intervals`**: `merge_intervals` + LeetCode #10 `is_match` regex dynamic programming verified against **10/10 Python assertions**.
-2. **`rust_lockfree_spsc`**: Generic thread-safe bounded `RingBuffer<T>` compiled and unit-tested with **`rustc --test -O`**.
-3. **`async_deadlock_audit`**: Root-cause diagnosis and lock-free/bounded remediation of a `tokio::sync::Mutex` contention bug.
+2. **`rust_lockfree_spsc`** (task ID): Generic bounded `RingBuffer<T>` using `std::sync::Mutex<VecDeque<T>>` (not lock-free atomics), compiled and unit-tested on a single thread with **`rustc --test -O`**.
+3. **`async_deadlock_audit`**: Root-cause diagnosis and remediation of a `tokio::sync::Mutex` contention bug, checked via a **static keyword check** rather than a compiler gate.
 
 | Config | Architecture & Strategy | CUDA Model Buffer | Graph Splits | **Pooled tok/s** (vs `1.16` base) | Per-Task tok/s (`Python DP` / `Rust SPSC` / `Async Audit`) | Prefill tok/s | Draft Acc ($\alpha$) | Compiler/Test Gate |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -30,4 +30,4 @@ Unlike synthetic text-only benchmarks, every generated response was automaticall
    - On an 8,151 MiB GPU under Windows 11 WDDM, pushing total CUDA allocation from `6,579 MiB` (`--n-cpu-moe 32`, `m5`: **`16.37 tok/s`**) to `6,920 MiB` (`--n-cpu-moe 31`, `m4`: `13.04 tok/s`) or from `6,565 MiB` (`-ngl 20`, `c5`: **`3.90 tok/s`**) to `6,845 MiB` (`-ngl 21`, `c6`: `3.39 tok/s`) causes WDDM to silently evict ~200–250 MiB of pages into Shared GPU Memory over PCIe Gen 3 x8, degrading throughput by 13%–20%.
 4. **The Long-Context (`16k–64k`) GPU Prefill & Symmetric `q8_0/q8_0` KV Law (`benchmarks/runs/agent_ctx/`)**:
    - Mixed `-ctk q8_0 -ctv q4_0` KV quantization lacks a fast CUDA FlashAttention kernel in `llama-server` and, combined with `--no-op-offload -b 512 -ub 256`, collapses prefill to `27.40 tok/s` and decode at 3.1k depth to `5.67 tok/s` (`h_ctx16k_q8q4_ncmoe34_control`).
-   - Switching to symmetric **`-ctk q8_0 -ctv q8_0 -fa on -b 2048 -ub 1024` (without `--no-op-offload`)** engages CUDA FlashAttention and GPU batch prefill at full `13,801 MHz` GDDR7 memory clock (`448 GB/s`), boosting prefill **15x** (`411.27 tok/s` at 16k ctx, **`446.86–452.53 tok/s` at 32k ctx**, `380.52 tok/s` at 64k ctx) and sustaining **`19.88–21.40 tok/s` decode** at 16k–32k context (`14.04–18.86 tok/s` at 64k context).
+   - Switching to symmetric **`-ctk q8_0 -ctv q8_0 -fa on -b 2048 -ub 1024` (without `--no-op-offload`)** engages CUDA FlashAttention and GPU batch prefill at full `13,801 MHz` GDDR7 memory clock (`448 GB/s`), boosting prefill **15x** (`411.27 tok/s` at 16k ctx, **`446.86-452.50 tok/s` at 32k ctx**, `380.52 tok/s` at 64k ctx) and sustaining **`19.88-21.40 tok/s` decode** at 16k-32k context (`14.04-18.86 tok/s` at 64k context).

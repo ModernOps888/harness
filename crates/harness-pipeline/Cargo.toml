@@ -2,6 +2,7 @@
 name = "harness-pipeline"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
 description = "Continuous batching, speculative decoding, hybrid GPU/CPU offloader and 70B layer streaming for HARNESS"
 
 [dependencies]

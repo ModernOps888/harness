@@ -17,7 +17,7 @@
 - **Rigorous Software Engineering & Coding Benchmark Scores**:
   - **HARNESS-SWE-Lite 16-Task Multi-Tool Bug-Fix Suite ([`benchmarks/runs/swe_lite/qwen3_30b_a3b_agent32k.json`](benchmarks/runs/swe_lite/qwen3_30b_a3b_agent32k.json))**: **`16/16 (100.0%)` visible pytest suites passed, `14/16 (87.5%)` tamper-proof hidden edge-case suites resolved** across `170` agent turns and `160` tool calls (`323,796` prompt tokens, `22,273` completion tokens, **`16.36 tok/s` mean multi-turn decode**).
   - **EvalPlus HumanEval & HumanEval+ 12-Task Subset ([`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json))**: **`12/12 (100.0%)` base HumanEval pass@1 and `12/12 (100.0%)` 80x stricter HumanEval+ pass@1** on `HumanEval/0` through `HumanEval/11` (a 12-problem subset of the 164-task suite; `4,793` completion tokens, **`16.56 tok/s` mean decode**, `0` truncated).
-  - **Skeptic's Trench 8-Config Compiler Gate ([`benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md))**: **`24/24 (100%)` PASS** (`rustc --test -O` lock-free SPSC ring buffer, 10/10 Python regex DP assertions, and Tokio Mutex deadlock remediation).
+  - **Skeptic's Trench 8-Config Verification Suite ([`benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md))**: **`24/24 (100%)` PASS** (10/10 Python regex DP assertions, `rustc --test -O` single-threaded `std::sync::Mutex<VecDeque<T>>` bounded ring buffer test, and static keyword check for Tokio Mutex deadlock audit).
 
 ---
 
@@ -42,7 +42,7 @@ Executed by [`benchmarks/bench_agent_ctx.py`](benchmarks/bench_agent_ctx.py) on 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `h_ctx16k_q8q4_ncmoe34_control` | `16,384` | `34` | `q8_0` / `q4_0` (`--no-op-offload`) | `512` / `256` | `7,020 MiB` (`7001 MHz`) | `15.88 tok/s` | `27.40 tok/s` (`3,160` tok in `115.32s`) | `5.67 tok/s` |
 | **`i_ctx16k_q8q8_ncmoe34_gpuprefill`** | **`16,384`** | **`34`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,485 MiB` (`13801 MHz`)** | **`21.14 tok/s`** | **`411.27 tok/s` (`3,160` tok in `7.68s`, `15.0x`)** | **`20.71 tok/s` (`3.65x`)** |
-| **`r_ctx32k_q8q8_ncmoe36_gpuprefill`** | **`32,768`** | **`36`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,689 MiB` (`13801 MHz`)** | **`19.51 tok/s`** | **`452.53 tok/s` (`8,909` tok in `19.69s`)** | **`18.23 tok/s`** |
+| **`r_ctx32k_q8q8_ncmoe36_gpuprefill`** | **`32,768`** | **`36`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,689 MiB` (`13801 MHz`)** | **`19.80 tok/s`** | **`452.50 tok/s` (`8,909` tok in `19.69s`)** | **`18.23 tok/s`** |
 | **`s_ctx32k_q8q8_ncmoe37_gpuprefill` (Default `-Mode Agent`)** | **`32,768`** | **`37`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,365 MiB` (`13801 MHz`)** | **`21.40 tok/s`** | **`446.86 tok/s` (`8,909` tok in `19.94s`)** | **`19.88 tok/s`** |
 | **`t_ctx64k_q8q8_ncmoe42_gpuprefill`** | **`65,536`** | **`42`** | **`q8_0` / `q8_0` (GPU prefill)** | **`2048` / `1024`** | **`7,341 MiB` (`13801 MHz`)** | **`18.86 tok/s`** | **`380.52 tok/s` (`23,756` tok in `62.43s`)** | **`14.04 tok/s`** |
 
@@ -74,9 +74,9 @@ Executed by [`benchmarks/bench_swe_lite.py`](benchmarks/bench_swe_lite.py) again
 | `t12_thread_safe_counter` | `threading.Lock` atomic increment under contention | PASS | PASS | **PASS** | `7` | `6` | `7,821` | `499` | `15.68` | `44.9s` |
 | `t13_semver_compare` | SemVer 2.0 numeric pre-release & build metadata ordering | PASS | PASS | **PASS** | `14` | `14` | `40,093` | `3,886` | `15.25` | `296.8s` |
 | `t14_normalize_path` | POSIX `.` / `..` stack normalization (root vs relative) | PASS | PASS | **PASS** | `14` | `14` | `29,963` | `1,841` | `15.93` | `152.0s` |
-| `t15_cross_module_discount` | Cross-file `pricing.py` / `cart.py` percentage vs fraction fix | PASS | PASS | **PASS** | `14` | `14` | `28,300` | `1,421` | `16.04` | `129.0s` |
+| `t15_cross_module_discount` | Cross-file `pricing.py` / `inventory.py` percentage vs fraction fix | PASS | PASS | **PASS** | `14` | `14` | `28,300` | `1,421` | `16.04` | `129.0s` |
 | `t16_add_business_days` | Positive/negative business-day calendar arithmetic across holidays | PASS | PASS | **PASS** | `14` | `14` | `33,121` | `2,247` | `15.64` | `181.9s` |
-| **Total / Aggregate** | **16 Multi-File / Multi-Tool Python Bug-Fix Tasks** | **`16/16` (`100%`)** | **`14/16` (`87.5%`)** | **`14/16` (`87.5%`)** | **`170`** | **`160`** | **`323,796`** | **`22,273`** | **`16.36 tok/s`** | **`1,772.2s`** |
+| **Total / Aggregate** | **16 Python Bug-Fix Tasks (15 single-file, 1 multi-file `t15`)** | **`16/16` (`100%`)** | **`14/16` (`87.5%`)** | **`14/16` (`87.5%`)** | **`170`** | **`160`** | **`323,796`** | **`22,273`** | **`16.36 tok/s`** | **`1,772.2s`** |
 
 ### 2. EvalPlus HumanEval & HumanEval+ (`12/12 = 100.0%` on 12-Task Subset: `HumanEval/0-11` of 164)
 
@@ -109,15 +109,15 @@ Executed by [`vscode-extension/test/run-integration.js`](vscode-extension/test/r
 
 All 8 configurations below were executed on bare metal (**NVIDIA GeForce RTX 5060 8,151 MiB GDDR7 @ 448 GB/s + Intel Core i5-10400F 6C/12T + 32 GB DDR4-2133 dual-channel, PCIe Gen 3 x8**) by [`benchmarks/bench_elite_coder.py`](benchmarks/bench_elite_coder.py) under greedy decoding (`temperature = 0.0, top_k = 1, seed = 1`). Every raw `llama-server` log, `nvidia-smi` snapshot, and compiler/test output is committed in [`benchmarks/runs/elite_coder_trench/`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md).
 
-Every configuration had to pass three software engineering gates:
+Every configuration had to pass three verification gates:
 1. **`python_dp_and_intervals`**: `merge_intervals` + LeetCode #10 `is_match` regex dynamic programming (`'.'` and `'*'`) verified against **10/10 strict Python assertions**.
-2. **`rust_lockfree_spsc`**: Generic thread-safe bounded `RingBuffer<T>` compiled and unit-tested via **`rustc --test -O`**.
-3. **`async_deadlock_audit`**: Root-cause diagnosis and lock-free/bounded remediation of a `tokio::sync::Mutex` contention bug.
+2. **`rust_lockfree_spsc`** (task ID): Generic bounded `RingBuffer<T>` using `std::sync::Mutex<VecDeque<T>>` (not lock-free atomics), compiled and unit-tested on a single thread via **`rustc --test -O`**.
+3. **`async_deadlock_audit`**: Root-cause diagnosis and remediation of a `tokio::sync::Mutex` contention bug, evaluated via a **static keyword check** rather than a Rust compiler gate.
 
-| Config | Model & Hardware Offload Strategy | CUDA Model Buffer | Graph Splits | **Pooled tok/s** (vs `1.16` base) | Per-Task tok/s (`Python DP` / `Rust SPSC` / `Async Audit`) | Prefill tok/s | Draft Acc ($\alpha$) | Compiler & Test Gate |
+| Config | Model & Hardware Offload Strategy | CUDA Model Buffer | Graph Splits | **Pooled tok/s** (vs `1.16` base) | Per-Task tok/s (`Python DP` / `Rust RingBuf` / `Async Audit`) | Prefill tok/s | Draft Acc ($\alpha$) | Verification Gate |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`m5_qwen3_coder_30b_moe_ncmoe32_pure`** | **`Qwen3-Coder-30B-A3B` Sparse MoE (`30.5B` Total / `3.3B` Active, `-ngl 99 --n-cpu-moe 32`, 2k ctx, `--no-op-offload`)** | **`6,463.4 MiB`** | **`162`** | **`16.37 tok/s` (`14.11x`)** | `16.12` / **`16.53`** / `16.38` | **`78.0 tok/s`** | n/a (zero-draft) | **`3/3 PASS`** |
-| **`d1_qwen25_coder_14b_0_5b_ngl38`** | **`Qwen2.5-Coder-14B-Q4_K_S` (`-ngl 38/49`) + `0.5B` Drafter (`-ngld 99`)** | `6,074.8 MiB` | `76` | **`15.89 tok/s` (`13.70x`)** | `16.48` / **`19.17`** / `12.87` | `39.8 tok/s` | **`97.9%`** (`98.7%` Rust) | **`3/3 PASS`** |
+| **`d1_qwen25_coder_14b_spec_0_5b`** | **`Qwen2.5-Coder-14B-Q4_K_S` (`-ngl 38/49`) + `0.5B` Drafter (`-ngld 99`)** | `6,074.8 MiB` | `76` | **`15.89 tok/s` (`13.70x`)** | `16.48` / **`19.17`** / `12.87` | `39.8 tok/s` | **`88.8%`** (`98.7%` Rust) | **`3/3 PASS`** |
 | **`m2_qwen3_coder_30b_moe_ncmoe32_ngram`** | `Qwen3-Coder-30B-A3B` Sparse MoE (`-ngl 99 --n-cpu-moe 32` + `ngram-mod`) | `6,463.4 MiB` | `162` | **`15.37 tok/s` (`13.25x`)** | `15.43` / **`15.79`** / `14.68` | `77.4 tok/s` | `7.8%` | **`3/3 PASS`** |
 | **`m1_qwen3_coder_30b_moe_ncmoe35`** | `Qwen3-Coder-30B-A3B` Sparse MoE (`-ngl 99 --n-cpu-moe 35`) | `5,441.9 MiB` | `168` | **`14.92 tok/s` (`12.86x`)** | `14.72` / **`15.07`** / `14.89` | `72.5 tok/s` | n/a (zero-draft) | **`3/3 PASS`** |
 | **`m4_qwen3_coder_30b_moe_ncmoe31_ultra`** | `Qwen3-Coder-30B-A3B` Sparse MoE (`-ngl 99 --n-cpu-moe 31`, WDDM spillover test) | `6,787.4 MiB` | `160` | **`13.04 tok/s` (`11.24x`)** | `12.88` / **`13.11`** / `13.02` | `56.5 tok/s` | n/a (zero-draft) | **`3/3 PASS`** |
@@ -163,7 +163,7 @@ Every standalone GPU kernel benchmark below uses explicit `ctx.synchronize()` (`
 | **30B Sparse MoE 64k Agent Mode (`t_ctx64k_q8q8_ncmoe42_gpuprefill`)** | **`380.52 tok/s` prefill**, **`14.04-18.86 tok/s` decode** | `-c 65536 --n-cpu-moe 42 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024` (`7,341 MiB` VRAM); see [`benchmarks/runs/agent_ctx/`](benchmarks/runs/agent_ctx/t_ctx64k_q8q8_ncmoe42_gpuprefill.json) |
 | **30B Sparse MoE 2k Trench Mode (`m5`, `Qwen3-Coder-30B-A3B`)** | **`16.37 tok/s` pooled** (`16.53 tok/s` Rust, `78.0 tok/s` prefill, `3/3` PASS) | `-ngl 99 --n-cpu-moe 32` (`6,463.4 MiB` GDDR7 + `11,227.9 MiB` DDR4); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
 | **32B Dense Coder + `0.5B` Drafter (`c5`, `Qwen2.5-Coder-32B`)** | **`3.90 tok/s` pooled** (`4.80 tok/s` Rust, `96.2%` draft acc, `3/3` PASS) | `-ngl 20` + `-ngld 99` (`6,013.2 MiB` GDDR7); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
-| **14B Dense Coder + `0.5B` Drafter (`d1`, `Qwen2.5-Coder-14B`)** | **`15.89 tok/s` pooled** (`19.17 tok/s` Rust, `98.7%` draft acc, `3/3` PASS) | `-ngl 38` + `-ngld 99` (`6,074.8 MiB` GDDR7); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
+| **14B Dense Coder + `0.5B` Drafter (`d1_qwen25_coder_14b_spec_0_5b`, `Qwen2.5-Coder-14B`)** | **`15.89 tok/s` pooled** (`19.17 tok/s` Rust, `88.8%` pooled / `98.7%` Rust draft acc, `3/3` PASS) | `-ngl 38` + `-ngld 99` (`6,074.8 MiB` GDDR7); see [`ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md) |
 | **Activation-Sparse GPU INT4 GEMV (`sparse_gemv_q4.wgsl`)** | **`215.05 μs`** at 75% sparsity (vs **`311.10 μs`** dense Q4 & **`752.03 μs`** FP32; **1.45× / 3.50× faster**) | Standalone `wgpu` kernel benchmark (`Maintain::Wait`) on RTX 5060 ($M=1, K=5120, N=5120$); see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
 | **Native GPU Top-8 MoE Router (`moe_router_topk.wgsl`)** | **8 speculative tokens × 128 experts** (`#12: 0.127, #109: 0.126, #60: 0.126`) | Standalone `wgpu` WGSL Top-8 softmax routing verified against CPU reference; see [`gpu_bench_32b_coder.txt`](benchmarks/runs/gpu_bench_32b_coder.txt) |
 | **Real GGUF Weight Extraction & GPU Execution (`[9/9]`)** | **`[1×5120] -> [1×64]`** (`y[0..3] = [-0.0654, -0.1096, 0.0423]`) | Mmaps `Qwen2.5-Coder-32B-Q4_K_M`, unpacks `blk.0.attn_norm.weight` + `blk.0.attn_q.weight` (`Q4_K`), runs on RTX 5060 |
@@ -250,6 +250,8 @@ cargo run --release -p harness-cli -- gpu-bench --matrix-dim 1024 --iterations 5
 
 - **HumanEval+ Score Is a 12-Problem Subset**: The reported `12/12 (100.0%)` HumanEval and HumanEval+ pass@1 result covers only `HumanEval/0` through `HumanEval/11` (12 of 164 total tasks) in [`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json), not the full 164-task EvalPlus suite.
 - **Live 30B Inference Uses `llama.cpp` With System RAM Offload, Not the Standalone `wgpu` Crates**: The `446.86 tok/s` prefill and `21.40 tok/s` short decode (`19.88 tok/s` at 8.9k depth) numbers were measured on an NVIDIA GeForce RTX 5060 (8 GB VRAM) paired with 32 GB system RAM (DDR4-2133) using `llama.cpp` (`llama-server --n-cpu-moe 37 -c 32768 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024`) to offload 37 MoE layers' experts to host CPU+RAM. `crates/harness-server` is a lossless Rust/Axum OpenAI proxy and telemetry layer in front of `llama-server`; the standalone Rust/`wgpu` crates (`harness-core`, `harness-quant`, `harness-attention`, `harness-loader`, `harness-safety`, `harness-pipeline`) implement independent GPU kernel benchmarks and algorithms, not the live 30B inference runtime.
+- **HARNESS-SWE-Lite Scope**: The 16 Python bug-fix tasks consist of 15 self-contained single-file tasks and 1 multi-file task (`t15_cross_module_discount`, spanning `pricing.py` and `inventory.py`). It is a custom local agent-loop suite, not SWE-bench Verified/Lite.
+- **Skeptic's Trench Gate Details**: Task #2 (`rust_lockfree_spsc`) tests a `std::sync::Mutex<VecDeque<T>>` bounded ring buffer in a single-threaded `rustc --test -O` test (not a lock-free atomic SPSC queue), and Gate #3 (`async_deadlock_audit`) uses a static keyword check rather than a Rust compiler gate.
 - **Author-Run Local Benchmarks Only**: All throughput, SWE-Lite (16-task custom bug-fix suite), HumanEval+ subset, and Skeptic's Trench numbers are author-run local measurements on one Windows workstation and have not been independently verified on other hardware or operating systems.
 
 ---
