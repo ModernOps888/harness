@@ -37,8 +37,8 @@ Model: **`Qwen3-Coder-30B-A3B-Instruct` (`Q4_K_M`, 30.5B total / 3.3B active par
 
 - **HARNESS-SWE-Lite 16-Task Multi-Tool Bug-Fix Suite (`benchmarks/runs/swe_lite/qwen3_30b_a3b_agent32k.json`)**:
   - **`16/16 (100.0%)` visible pytest suites passed, `14/16 (87.5%)` tamper-proof hidden edge-case suites resolved** across `170` turns, `160` tool calls, `323,796` prompt tokens, and `22,273` completion tokens at **`16.36 tok/s` mean multi-turn decode speed**.
-- **EvalPlus HumanEval & HumanEval+ (`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`)**:
-  - **`12/12 (100.0%)` base HumanEval pass@1 and `12/12 (100.0%)` 80x stricter HumanEval+ pass@1** (`4,793` completion tokens, **`16.56 tok/s` mean decode**, `0` truncated).
+- **EvalPlus HumanEval & HumanEval+ 12-Task Subset (`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`)**:
+  - **`12/12 (100.0%)` base HumanEval pass@1 and `12/12 (100.0%)` 80x stricter HumanEval+ pass@1** on `HumanEval/0` to `HumanEval/11` (12-problem subset of 164 tasks; `4,793` completion tokens, **`16.56 tok/s` mean decode**, `0` truncated).
 - **VS Code Native Extension Host Integration (`vscode-extension/test/run-integration.js`)**:
   - **`11/11` unit tests + live VS Code `1.141.0` Extension Host integration test `PASS` (`Exit code: 0`, `maxInputTokens = 28,672`)**.
 - **Skeptic's Trench 2k Decode Benchmarks (`benchmarks/runs/elite_coder_trench/`)**:

@@ -16,7 +16,7 @@
   - **64k Context (`t_ctx64k_q8q8_ncmoe42_gpuprefill`, `--n-cpu-moe 42`)**: **`380.52 tok/s` GPU prefill** (`23,756` tokens in `62.43s`), **`14.04 tok/s` decode at 23.8k depth**, **`18.86 tok/s` short decode** (`7,341 MiB` VRAM).
 - **Rigorous Software Engineering & Coding Benchmark Scores**:
   - **HARNESS-SWE-Lite 16-Task Multi-Tool Bug-Fix Suite ([`benchmarks/runs/swe_lite/qwen3_30b_a3b_agent32k.json`](benchmarks/runs/swe_lite/qwen3_30b_a3b_agent32k.json))**: **`16/16 (100.0%)` visible pytest suites passed, `14/16 (87.5%)` tamper-proof hidden edge-case suites resolved** across `170` agent turns and `160` tool calls (`323,796` prompt tokens, `22,273` completion tokens, **`16.36 tok/s` mean multi-turn decode**).
-  - **EvalPlus HumanEval & HumanEval+ ([`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json))**: **`12/12 (100.0%)` base HumanEval pass@1 and `12/12 (100.0%)` 80× stricter HumanEval+ pass@1** (`4,793` completion tokens, **`16.56 tok/s` mean decode**, `0` truncated).
+  - **EvalPlus HumanEval & HumanEval+ 12-Task Subset ([`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json))**: **`12/12 (100.0%)` base HumanEval pass@1 and `12/12 (100.0%)` 80x stricter HumanEval+ pass@1** on `HumanEval/0` through `HumanEval/11` (a 12-problem subset of the 164-task suite; `4,793` completion tokens, **`16.56 tok/s` mean decode**, `0` truncated).
   - **Skeptic's Trench 8-Config Compiler Gate ([`benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md`](benchmarks/runs/elite_coder_trench/ELITE_CODER_RESULTS.md))**: **`24/24 (100%)` PASS** (`rustc --test -O` lock-free SPSC ring buffer, 10/10 Python regex DP assertions, and Tokio Mutex deadlock remediation).
 
 ---
@@ -78,12 +78,12 @@ Executed by [`benchmarks/bench_swe_lite.py`](benchmarks/bench_swe_lite.py) again
 | `t16_add_business_days` | Positive/negative business-day calendar arithmetic across holidays | PASS | PASS | **PASS** | `14` | `14` | `33,121` | `2,247` | `15.64` | `181.9s` |
 | **Total / Aggregate** | **16 Multi-File / Multi-Tool Python Bug-Fix Tasks** | **`16/16` (`100%`)** | **`14/16` (`87.5%`)** | **`14/16` (`87.5%`)** | **`170`** | **`160`** | **`323,796`** | **`22,273`** | **`16.36 tok/s`** | **`1,772.2s`** |
 
-### 2. EvalPlus HumanEval & HumanEval+ (`12/12 = 100.0%` Base & 80× Plus Tests)
+### 2. EvalPlus HumanEval & HumanEval+ (`12/12 = 100.0%` on 12-Task Subset: `HumanEval/0-11` of 164)
 
 Executed by [`benchmarks/bench_humaneval.py`](benchmarks/bench_humaneval.py) (`temperature = 0, top_k = 1, seed = 1`) through `http://127.0.0.1:8090/v1` and verified against the official EvalPlus `HumanEvalPlus-v0.1.10` ground-truth oracles ([`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json)):
-- **Problems Evaluated (`HumanEval/0` - `HumanEval/11`)**: `12`
-- **Base HumanEval Pass@1**: **`12 / 12` (`100.0%`)**
-- **EvalPlus HumanEval+ (80× extra edge-case tests) Pass@1**: **`12 / 12` (`100.0%`)**
+- **Problems Evaluated (`HumanEval/0` to `HumanEval/11` of 164)**: `12` (12-problem subset; full 164-task suite not evaluated)
+- **Base HumanEval Pass@1 (subset)**: **`12 / 12` (`100.0%`)**
+- **EvalPlus HumanEval+ (80x extra edge-case tests, subset) Pass@1**: **`12 / 12` (`100.0%`)**
 - **Completion Tokens / Mean Decode Speed**: `4,793` tokens at **`16.56 tok/s`** (`0` truncated).
 
 ### 3. Live VS Code `1.141.0` Native Chat & Multi-Tool Integration Test (`Exit code: 0`)
@@ -243,6 +243,14 @@ cargo run --release -p harness-cli -- gpu-bench --matrix-dim 1024 --iterations 5
 ├── benchmarks/             # Reproducible benchmark runners (`bench_agent_ctx.py`, `bench_swe_lite.py`, `bench_humaneval.py`, `bench_elite_coder.py`)
 └── frontend/               # React/TypeScript telemetry dashboard (`http://localhost:3000`)
 ```
+
+---
+
+## Known Limitations
+
+- **HumanEval+ Score Is a 12-Problem Subset**: The reported `12/12 (100.0%)` HumanEval and HumanEval+ pass@1 result covers only `HumanEval/0` through `HumanEval/11` (12 of 164 total tasks) in [`benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json`](benchmarks/runs/humaneval/qwen3_30b_a3b_he20/generation_summary.json), not the full 164-task EvalPlus suite.
+- **Live 30B Inference Uses `llama.cpp` With System RAM Offload, Not the Standalone `wgpu` Crates**: The `446.86 tok/s` prefill and `21.40 tok/s` short decode (`19.88 tok/s` at 8.9k depth) numbers were measured on an NVIDIA GeForce RTX 5060 (8 GB VRAM) paired with 32 GB system RAM (DDR4-2133) using `llama.cpp` (`llama-server --n-cpu-moe 37 -c 32768 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024`) to offload 37 MoE layers' experts to host CPU+RAM. `crates/harness-server` is a lossless Rust/Axum OpenAI proxy and telemetry layer in front of `llama-server`; the standalone Rust/`wgpu` crates (`harness-core`, `harness-quant`, `harness-attention`, `harness-loader`, `harness-safety`, `harness-pipeline`) implement independent GPU kernel benchmarks and algorithms, not the live 30B inference runtime.
+- **Author-Run Local Benchmarks Only**: All throughput, SWE-Lite (16-task custom bug-fix suite), HumanEval+ subset, and Skeptic's Trench numbers are author-run local measurements on one Windows workstation and have not been independently verified on other hardware or operating systems.
 
 ---
 
