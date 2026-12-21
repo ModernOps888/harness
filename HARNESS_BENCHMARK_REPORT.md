@@ -2,7 +2,7 @@
 
 **Generated:** 2026-10-21 UTC  
 **Engine Version:** 1.0.0 (Rust OpenAI/VS Code Proxy + `llama-server` GGUF Backend + `wgpu` Kernel Suite)  
-**Host Architecture:** windows (x86_64) — Intel Core i5-10400F (6C/12T)  
+**Host Architecture:** windows (x86_64) - Intel Core i5-10400F (6C/12T)  
 **Target Accelerator:** NVIDIA GeForce RTX 5060 (8,151 MiB GDDR7 @ 448 GB/s, 128-bit @ 28 Gbps)  
 **Host System RAM:** 31.9 GB Dual-Channel DDR4-2133 (34.1 GB/s theoretical peak, Discrete PCIe 3.0 x8)  
 
